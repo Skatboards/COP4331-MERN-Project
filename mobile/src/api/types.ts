@@ -8,7 +8,10 @@ export type CurrentUser = {
   totalClicks: number;
   boardsCompleted: number;
   efficiency: number;
+  createdAt?: string;
 };
+
+
 
 export type Player = {
   _id: string;
@@ -48,6 +51,11 @@ export type ArchiveStats = {
   winRate: number;
   averageEfficiency: number;
   totalClicks: number;
+  bestEfficiency?: number;
+  currentStreak?: number;
+  longestStreak?: number;
+  efficiencyRank?: number | null;
+  playersRanked?: number;
 };
 
 export type BoardAttempt = Pick<Attempt, 'clicks' | 'completed' | 'efficiency' | 'status' | 'completedAt'> & {

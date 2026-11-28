@@ -12,6 +12,8 @@ import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-nati
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useAuth } from '../auth/AuthProvider';
 import { getGameProgress, saveGameProgress, submitAttempt } from '../api/boards';
+import Leaderboard from '../components/Leaderboard';
+
 
 const seed = dailySeed(new Date());
 const GAP = 1;
@@ -48,7 +50,7 @@ export default function PlayScreen(){
     const y = useSharedValue(0);
     const pinchStart = useSharedValue({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0});
     const panStart = useSharedValue({ x: 0, y: 0});
-    
+    const [recorded, setRecorded] = useState(0);
     const { token, loading: authLoading} = useAuth();
     const savedMilestone = useRef(0);
     const safeCells = board.rows * board.cols - board.mineCount;
@@ -176,7 +178,9 @@ export default function PlayScreen(){
                 status: next.status,
                 efficiency: next.status === 'won' ? efficiency(parClicks(board), next.clicks) : 0,
                 completionPercentage: percentCleared(next),
-            }).catch(() => {});
+            })
+            .then(()=> setRecorded((count)=> count+1))
+            .catch(()=>{});
             return;
         }
 
@@ -273,6 +277,7 @@ export default function PlayScreen(){
                         {flagMode ? '⚑ Tapping places flags' : 'Tapping reveals tiles'}
                     </Text>
                 </Pressable> )}
+                <Leaderboard seed={seed} title="Today's leaderboard" reloadKey={recorded} />
                 {__DEV__ ?(
                     <Pressable onPress={resetForTesting}>
                         <Text style={styles.devReset}> Reset (testing only)</Text>
