@@ -4,6 +4,7 @@ import GameView from '../components/GameView';
 import ScoreCard from '../components/ScoreCard';
 import StatTile from '../components/StatTile';
 import Icon from '../components/Icon';
+import { getBoardLayout, type LoadedBoard } from '../api/boards';
 import { getMyAttempts } from '../api/users';
 import { useAuth } from '../auth/useAuth';
 import { useMinesweeper } from '../hooks/useMinesweeper';
@@ -42,11 +43,15 @@ function PickRandom() {
   return <main className="home-content"><p className="api-state" role="status">Picking a board…</p></main>;
 }
 
-function RandomGame({ seed, date }: { seed: string; date: string }) {
+function RandomGame({ seed, date, board }: {
+  seed: string;
+  date: string;
+  board: LoadedBoard['board'];
+}) {
   const navigate = useNavigate();
   const [recorded, setRecorded] = useState(0);
   const onRecorded = useCallback(() => setRecorded((value) => value + 1), []);
-  const game = useMinesweeper(seed, { mode: 'random', onRecorded });
+  const game = useMinesweeper(seed, board, { mode: 'random', onRecorded });
   const stats = useBoardStats(seed, recorded);
   const another = (
     <button className="secondary-button icon-button" type="button" onClick={() => navigate('/random')}>
@@ -96,11 +101,47 @@ function RandomGame({ seed, date }: { seed: string; date: string }) {
   );
 }
 
+function LoadRandomGame({ seed, date }: { seed: string; date: string }) {
+  const [layout, setLayout] = useState<LoadedBoard | null>(null);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    getBoardLayout(seed)
+      .then((loaded) => {
+        if (active) setLayout(loaded);
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+        setError(requestError instanceof Error ? requestError.message : 'Could not load this board.');
+      });
+    return () => { active = false; };
+  }, [seed, reload]);
+
+  if (layout) return <RandomGame seed={seed} date={date} board={layout.board} />;
+  return (
+    <main className="subpage random-page">
+      {error ? (
+        <section className="empty-state api-error-state" role="alert">
+          <p>{error}</p>
+          <button className="text-button" type="button" onClick={() => {
+            setError('');
+            setReload((value) => value + 1);
+          }}>Try again</button>
+        </section>
+      ) : (
+        <p className="api-state" role="status">Loading this board…</p>
+      )}
+    </main>
+  );
+}
+
 export default function RandomBoardPage() {
   const { seed } = useParams();
   if (!seed) return <PickRandom />;
   const date = seedDate(seed);
   // Today's board and locked or pre-launch days aren't random boards
   if (!date || !isPlayableDate(date) || date === todayKey()) return <Navigate to="/random" replace />;
-  return <RandomGame key={seed} seed={seed} date={date} />;
+  return <LoadRandomGame key={seed} seed={seed} date={date} />;
 }
