@@ -5,10 +5,10 @@ import BoardPreview from '../components/BoardPreview';
 import DifficultyBadge from '../components/DifficultyBadge';
 import Icon, { type IconName } from '../components/Icon';
 import { useBoardStats } from '../hooks/useBoardStats';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 import { useSignInPrompt } from '../auth/signInPrompt';
 import { boardDifficulty } from '../game/difficulty.ts';
-import { generateBoard } from '../game/minesweeper.ts';
-import { formatDate, todayKey, todaySeed } from '../game/dates.ts';
+import { formatDate, todayKey } from '../game/dates.ts';
 import { solvedByLabel } from '../game/share.ts';
 
 const rules = [
@@ -29,18 +29,19 @@ const perks: { icon: IconName; title: string; copy: string }[] = [
 export default function LandingPage() {
   const openSignIn = useSignInPrompt();
   const navigate = useNavigate();
-  const seed = todaySeed();
-  const { minClicks, difficulty } = useMemo(() => boardDifficulty(generateBoard(seed)), [seed]);
+  const { today, error, retry } = useTodayBoard();
+  const details = useMemo(() => today ? boardDifficulty(today.board) : null, [today]);
+  const seed = today?.seed ?? null;
   const stats = useBoardStats(seed);
 
   return (
     <main className="landing-page">
       <section className="landing-hero-card" aria-labelledby="hero-title">
         <div className="landing-hero-copy">
-          <span className="eyebrow">DAILY MINESWEEPER · {formatDate(todayKey(), 'weekdayLong').toUpperCase()}</span>
+          <span className="eyebrow">DAILY MINESWEEPER · {formatDate(today?.date ?? todayKey(), 'weekdayLong').toUpperCase()}</span>
           <h1 id="hero-title">One board a day.<br />The same board for everyone.</h1>
           <p className="landing-lede">Clear today’s 16 × 16 field in as few clicks as you can, then see how you stack up.</p>
-          <DifficultyBadge difficulty={difficulty} minClicks={minClicks} />
+          {details && <DifficultyBadge difficulty={details.difficulty} minClicks={details.minClicks} />}
           <p className="solved-by">Solved by <strong>{solvedByLabel(stats)}</strong> {stats?.totalCompletions === 1 ? 'player' : 'players'} today.</p>
           <div className="landing-cta">
             <Link className="primary-button icon-button" to="/play">Play today’s puzzle <Icon name="arrowRight" /></Link>
@@ -48,9 +49,15 @@ export default function LandingPage() {
             <button className="landing-login-button" type="button" onClick={() => openSignIn()}>Sign in</button>
           </div>
         </div>
-        <Link className="landing-preview-link" to="/play" aria-label="Play today’s puzzle">
-          <BoardPreview seed={seed} />
-        </Link>
+        {today ? (
+          <Link className="landing-preview-link" to="/play" aria-label="Play today’s puzzle">
+            <BoardPreview board={today.board} />
+          </Link>
+        ) : (
+          <div className="landing-preview-link api-state" role={error ? 'alert' : 'status'}>
+            {error ? <button className="text-button" type="button" onClick={retry}>Try loading the board again</button> : 'Loading today\'s board…'}
+          </div>
+        )}
       </section>
 
       <section className="perk-grid" aria-label="Why sign in">

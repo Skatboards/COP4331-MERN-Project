@@ -4,6 +4,7 @@ import { getMyAttempts } from '../api/users';
 import type { ArchiveStats, Attempt } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { useBoardStats } from '../hooks/useBoardStats';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 import BoardPreview from '../components/BoardPreview';
 import DifficultyBadge from '../components/DifficultyBadge';
 import Icon from '../components/Icon';
@@ -12,8 +13,7 @@ import StatTile from '../components/StatTile';
 import WeekStrip from '../components/WeekStrip';
 import { attemptsByDate, daysFrom, firstPlayableDay, lastSevenDays, missedDays } from '../game/calendar.ts';
 import { boardDifficulty } from '../game/difficulty.ts';
-import { generateBoard } from '../game/minesweeper.ts';
-import { addDays, formatDate, randomPastDate, seedForDate, todayKey, todaySeed } from '../game/dates.ts';
+import { addDays, formatDate, randomPastDate, seedForDate, todayKey } from '../game/dates.ts';
 import { solvedByLabel } from '../game/share.ts';
 
 const NUDGE_KEY = 'sweeple.dismissedNudge';
@@ -25,9 +25,10 @@ function readDismissed(): string | null {
 // Home for signed-in players
 export default function DashboardPage() {
   const { token, user } = useAuth();
-  const today = todayKey();
-  const seed = todaySeed();
-  const { minClicks, difficulty } = useMemo(() => boardDifficulty(generateBoard(seed)), [seed]);
+  const { today: todayBoard, error: boardError, retry: retryBoard } = useTodayBoard();
+  const today = todayBoard?.date ?? todayKey();
+  const seed = todayBoard?.seed ?? null;
+  const details = useMemo(() => todayBoard ? boardDifficulty(todayBoard.board) : null, [todayBoard]);
   const boardStats = useBoardStats(seed);
   const [data, setData] = useState<{ attempts: Attempt[]; stats: ArchiveStats } | null>(null);
   const [error, setError] = useState('');
@@ -85,11 +86,17 @@ export default function DashboardPage() {
       <div className="dashboard-grid">
         <div className="dashboard-main">
           <section className="board-card today-card" aria-labelledby="today-title">
-            <Link className="today-preview" to="/play" tabIndex={-1} aria-hidden="true"><BoardPreview seed={seed} /></Link>
+            {todayBoard ? (
+              <Link className="today-preview" to="/play" tabIndex={-1} aria-hidden="true"><BoardPreview board={todayBoard.board} /></Link>
+            ) : (
+              <div className="today-preview api-state" role={boardError ? 'alert' : 'status'}>
+                {boardError ? <button className="text-button" type="button" onClick={retryBoard}>Try loading the board again</button> : 'Loading today\'s board…'}
+              </div>
+            )}
             <div className="today-copy">
               <span className="eyebrow">DAILY PUZZLE</span>
               <h2 id="today-title">Today’s board</h2>
-              <DifficultyBadge difficulty={difficulty} minClicks={minClicks} />
+              {details && <DifficultyBadge difficulty={details.difficulty} minClicks={details.minClicks} />}
               <p className="solved-by">Solved by <strong>{solvedByLabel(boardStats)}</strong> {boardStats?.totalCompletions === 1 ? 'player' : 'players'} today.</p>
               {playedToday && todayGame?.attempt ? (
                 <p className="today-result">
