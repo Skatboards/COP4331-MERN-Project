@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getTodayBoard, type LoadedBoard } from '../api/boards';
+import { useCallback, useState } from 'react';
+import type { LoadedBoard } from '../api/boards';
 import { useMinesweeper } from '../hooks/useMinesweeper';
 import { useBoardStats } from '../hooks/useBoardStats';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 import { formatDate } from '../game/dates.ts';
 import GameView from '../components/GameView';
 import ScoreCard from '../components/ScoreCard';
@@ -30,31 +31,7 @@ function DailyBoard({ today }: { today: LoadedBoard }) {
 
 // Today's board (/play)
 export default function HomePage() {
-  const [today, setToday] = useState<LoadedBoard | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    getTodayBoard()
-      .then((loaded) => {
-        if (active) {
-          setToday(loaded);
-          setError('');
-        }
-      })
-      .catch((requestError: unknown) => {
-        if (active) {
-          setError(requestError instanceof Error ? requestError.message : 'Could not load today\'s board.');
-        }
-      });
-    return () => { active = false; };
-  }, [attempt]);
-
-  function retry() {
-    setError('');
-    setAttempt((value) => value + 1);
-  }
+  const { today, error, retry } = useTodayBoard();
 
   return (
     <main className="home-content play-layout">
