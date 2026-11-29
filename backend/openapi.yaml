@@ -19,6 +19,11 @@ tags:
   - name: Auth
   - name: Users
   - name: Boards
+  - name: Admin
+    description: |
+      Account management for admins and site admins (see docs/admin.md). Admins manage
+      regular users; site admins manage users and admins. Nobody manages their own
+      account, and no route grants the siteadmin role.
 
 paths:
   /api/health:
@@ -34,6 +39,31 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: ok }
+
+  /api/health/ready:
+    get:
+      tags: [Health]
+      summary: Dependency readiness check
+      description: Performs a bounded, briefly cached database ping and returns no dependency details.
+      responses:
+        '200':
+          description: Required dependencies are ready
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, example: ok }
+        '503':
+          description: A required dependency is unavailable or did not answer before the timeout
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, example: unavailable }
 
   /api/ping:
     get:
@@ -261,21 +291,71 @@ paths:
   /api/users/me/attempts:
     get:
       tags: [Users]
-      summary: The logged-in user's games, newest first
+      summary: The logged-in user's games, newest first, and their stats
       security: [{ bearerAuth: [] }]
       parameters:
-        - $ref: '#/components/parameters/Limit'
+        - name: limit
+          in: query
+          description: How many games to list (stats are not limited)
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: from
+          in: query
+          description: With `to` (send both or neither), only daily boards dated in this range (YYYY-MM-DD, inclusive, at most 31 days)
+          schema: { type: string, format: date, example: '2026-11-01' }
+        - name: to
+          in: query
+          schema: { type: string, format: date, example: '2026-11-30' }
       responses:
         '200':
-          description: Games
+          description: Games and stats (stats always cover every game)
           content:
             application/json:
               schema:
                 type: object
                 properties:
+                  stats:
+                    type: object
+                    properties:
+                      gamesPlayed: { type: integer }
+                      gamesWon: { type: integer }
+                      winRate: { type: integer }
+                      averageEfficiency: { type: number }
+                      totalClicks: { type: integer }
+                      bestEfficiency: { type: number }
+                      currentStreak: { type: integer, description: Consecutive days won on the day itself, still alive within two days }
+                      longestStreak: { type: integer }
+                      efficiencyRank: { type: integer, nullable: true, description: Place on the efficiency leaderboard; null before a first win }
+                      playersRanked: { type: integer }
                   attempts:
                     type: array
                     items: { $ref: '#/components/schemas/Attempt' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/users/me/attempts/{seed}:
+    get:
+      tags: [Users]
+      summary: The logged-in user's game on one board, with its final board
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Seed'
+      responses:
+        '200':
+          description: The game, or null when the user hasn't played this board
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attempt:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/Attempt'
+                      - type: object
+                        properties:
+                          finalState: { $ref: '#/components/schemas/FinalState' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/users/search:
@@ -345,10 +425,45 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Board' }
 
+  /api/boards/today:
+    get:
+      tags: [Boards]
+      summary: Today's board layout
+      description: |
+        The board for today's date on the server (US Eastern by default), so every player
+        gets the same board no matter what their device clock says. No login needed.
+      responses:
+        '200':
+          description: The layout
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoardLayout' }
+
+  /api/boards/{seed}/layout:
+    get:
+      tags: [Boards]
+      summary: An earlier day's board layout
+      description: |
+        The layout of today's board or an earlier day's board, for the archive. Seeds look like
+        `daily-2026-10-20`. Days after today, dates that do not exist, and other seeds return 404.
+      parameters:
+        - $ref: '#/components/parameters/Seed'
+      responses:
+        '200':
+          description: The layout
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoardLayout' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/boards/{seed}:
     get:
       tags: [Boards]
       summary: One board's global stats
+      description: |
+        A board nobody has finished yet returns zeroed stats (totalCompletions is the "Solved by" count),
+        with no `_id` and a null `createdAt`.
       parameters:
         - $ref: '#/components/parameters/Seed'
       responses:
@@ -361,18 +476,21 @@ paths:
                 properties:
                   board: { $ref: '#/components/schemas/Board' }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/boards/{seed}/attempts:
     get:
       tags: [Boards]
-      summary: Best finished games on a board
+      summary: Best finished games on a board (empty when nobody has played it)
       parameters:
         - $ref: '#/components/parameters/Seed'
         - $ref: '#/components/parameters/Limit'
+        - name: sort
+          in: query
+          description: 'result: wins first, then fewest clicks, then fastest. efficiency: wins first, then efficiency, then clicks.'
+          schema: { type: string, enum: [result, efficiency], default: result }
       responses:
         '200':
-          description: Games, best first (wins by efficiency, then fewest clicks)
+          description: Games, best first
           content:
             application/json:
               schema:
@@ -381,19 +499,16 @@ paths:
                   seed: { type: string }
                   attempts:
                     type: array
-                    items:
-                      allOf:
-                        - type: object
-                          properties:
-                            username: { type: string }
-                        - $ref: '#/components/schemas/Attempt'
-        '404': { $ref: '#/components/responses/NotFound' }
+                    items: { $ref: '#/components/schemas/LeaderboardEntry' }
+        '400': { $ref: '#/components/responses/BadRequest' }
     post:
       tags: [Boards]
       summary: Record the logged-in user's finished game
       description: |
         One game per user per board. The board is created if this is its first game.
         Updates the board's stats and the user's totals. A lost game always has an efficiency of 0.
+        Daily boards dated more than a day after the server's UTC date are locked (403 BOARD_LOCKED),
+        and boards before LAUNCH_DATE can't be played (403 BEFORE_LAUNCH). The server sets onTime.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/Seed'
@@ -408,6 +523,10 @@ paths:
                 clicks: { type: integer, minimum: 0, example: 18 }
                 status: { type: string, enum: [won, lost], example: won }
                 efficiency: { type: number, minimum: 0, maximum: 100, description: Required when status is won, example: 85.5 }
+                completionPercentage: { type: number, minimum: 0, maximum: 100, description: Share of safe cells cleared (100 when won) }
+                timeMs: { type: integer, minimum: 0, maximum: 86400000, description: Time spent playing, example: 201000 }
+                mode: { type: string, enum: [daily, archive, random], default: daily }
+                finalState: { $ref: '#/components/schemas/FinalState' }
       responses:
         '201':
           description: Game recorded
@@ -420,11 +539,237 @@ paths:
                   board: { $ref: '#/components/schemas/Board' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/BoardBlocked' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: The user already played this board
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /api/boards/{seed}/progress:
+    get:
+      tags: [Boards]
+      summary: Resume the logged-in user's game on a board
+      description: |
+        Returns the saved game of a game still in progress (`game`), or how a finished game ended (`played`).
+        Both are null when the user hasn't started this board.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Seed'
+      responses:
+        '200':
+          description: The saved game or the finished result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  game:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/GameState'
+                  played:
+                    type: object
+                    nullable: true
+                    description: Set when the game is finished (it can no longer be played)
+                    properties:
+                      status: { type: string, enum: [won, lost] }
+                      clicks: { type: integer }
+                      efficiency: { type: number }
+                      completionPercentage: { type: number, minimum: 0, maximum: 100 }
+                      timeMs: { type: integer, nullable: true }
+                      finalState:
+                        nullable: true
+                        allOf:
+                          - $ref: '#/components/schemas/FinalState'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Boards]
+      summary: Save the logged-in user's game in progress
+      description: |
+        Saves a game that is still being played, so it can be resumed. Finished games must be
+        sent to `POST /api/boards/{seed}/attempts` instead (400). Locked and pre-launch daily
+        boards are rejected the same way as there (403).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Seed'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [game, completionPercentage]
+              properties:
+                game: { $ref: '#/components/schemas/GameState' }
+                completionPercentage: { type: number, minimum: 0, maximum: 100, description: Share of safe cells cleared }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  saved: { type: boolean, example: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/BoardBlocked' }
+        '409':
+          description: The user already finished this board
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: Accounts the admin can see, sorted by username
+      description: Admins see role user only; site admins see every role (site admins read-only).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          description: 'Matches username, email, first name, or last name (case-insensitive)'
+          schema: { type: string, example: alex }
+        - name: role
+          in: query
+          description: One role or a comma-separated list
+          schema: { type: string, example: 'admin,siteadmin' }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: One page of accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminUser' }
+                  total: { type: integer }
+                  page: { type: integer }
+                  limit: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      summary: Create an account
+      description: |
+        The account starts with a verified email. Without a password, the user is emailed a
+        link to set one. Admins may only create role user; site admins may create user or admin.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email]
+              properties:
+                username: { type: string, pattern: '^[A-Za-z0-9_]{3,20}$', example: newplayer }
+                email: { type: string, format: email, example: newplayer@example.com }
+                firstName: { type: string }
+                lastName: { type: string }
+                role: { type: string, enum: [user, admin], default: user }
+                password: { type: string, minLength: 8, maxLength: 72 }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/admin/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Admin]
+      summary: One account
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/AdminUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      summary: Edit an account
+      description: Fields left out are unchanged. The target's role must rank below yours, and a new role must be one you may assign.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string }
+                lastName: { type: string }
+                username: { type: string, pattern: '^[A-Za-z0-9_]{3,20}$' }
+                email: { type: string, format: email }
+                emailVerified: { type: boolean }
+                role: { type: string, enum: [user, admin] }
+      responses:
+        '200':
+          description: The updated account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Admin]
+      summary: Delete an account and its games
+      description: The stats of every board the user played are recomputed without those games.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admin/users/{id}/password-reset:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Admin]
+      summary: Email the user a password reset link
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
 components:
   securitySchemes:
@@ -448,6 +793,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: daily-2026-10-20 }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, description: The user's id, example: 6af34f3fa28efd19486e0b63 }
 
   responses:
     Message:
@@ -470,6 +820,21 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
       description: Not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    BoardBlocked:
+      description: "The daily board can't be played yet (code: BOARD_LOCKED) or is from before launch (code: BEFORE_LAUNCH)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: "Your role does not allow this (code: FORBIDDEN)"
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: The username or email is already in use
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -504,6 +869,10 @@ components:
         username: { type: string }
         email: { type: string }
         emailVerified: { type: boolean }
+        role:
+          type: string
+          enum: [user, admin, siteadmin]
+          description: What the user may do on the admin dashboard
         providers:
           type: array
           description: Linked sign-in providers
@@ -511,17 +880,45 @@ components:
         totalClicks: { type: integer }
         boardsCompleted: { type: integer }
         efficiency: { type: number }
+        createdAt: { type: string, format: date-time, description: When the account was made; missed days count from here }
+    BoardLayout:
+      type: object
+      properties:
+        seed: { type: string, example: daily-2026-10-20 }
+        date: { type: string, example: '2026-10-20' }
+        rows: { type: integer, example: 16 }
+        cols: { type: integer, example: 16 }
+        mineCount: { type: integer, example: 40 }
+        mines:
+          type: array
+          description: Cell numbers of the mines, counted row by row from 0
+          items: { type: integer }
+        adjacent:
+          type: array
+          description: For every cell, how many mines touch it
+          items: { type: integer }
+        start:
+          type: integer
+          description: The blank cell opened for free at the start of the game
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/CurrentUser'
+        - type: object
+          properties:
+            createdAt: { type: string, format: date-time }
+            hasPassword: { type: boolean, description: False for GitHub- or Google-only accounts }
+            manageable: { type: boolean, description: 'Whether the requesting admin may edit, reset, or delete this account' }
     Board:
       type: object
       properties:
-        _id: { type: string }
+        _id: { type: string, description: Missing on a board nobody has played yet }
         seed: { type: string }
         totalAttempts: { type: integer }
         totalCompletions: { type: integer }
         globalCompletionPercentage: { type: number }
         averageClicks: { type: number }
         averageEfficiency: { type: number }
-        createdAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time, nullable: true, description: Null on a board nobody has played yet }
     Attempt:
       type: object
       properties:
@@ -531,4 +928,40 @@ components:
         completed: { type: boolean }
         efficiency: { type: number }
         status: { type: string, enum: [in_progress, won, lost] }
+        completionPercentage: { type: number, minimum: 0, maximum: 100 }
         completedAt: { type: string, format: date-time, nullable: true }
+        timeMs: { type: integer, nullable: true, description: Time spent playing; null for untimed games }
+        onTime: { type: boolean, description: Finished on the board's own day (±1 day for time zones); only these count toward a streak }
+        mode: { type: string, enum: [daily, archive, random] }
+    LeaderboardEntry:
+      type: object
+      description: One finished game in a board's leaderboard
+      properties:
+        username: { type: string, nullable: true, description: Null if the account was deleted }
+        clicks: { type: integer }
+        completed: { type: boolean }
+        efficiency: { type: number }
+        status: { type: string, enum: [won, lost] }
+        completionPercentage: { type: number, minimum: 0, maximum: 100 }
+        timeMs: { type: integer, nullable: true, description: Time spent playing; null for untimed games }
+        onTime: { type: boolean }
+        completedAt: { type: string, format: date-time }
+    GameState:
+      type: object
+      description: A game in progress, as the client saves it
+      required: [seed, status, revealed, flags, clicks, explodedAt]
+      properties:
+        seed: { type: string, description: Must match the seed in the path }
+        status: { type: string, enum: [playing, won, lost] }
+        revealed: { type: array, items: { type: integer, minimum: 0, maximum: 4095 }, maxItems: 4096 }
+        flags: { type: array, items: { type: integer, minimum: 0, maximum: 4095 }, maxItems: 4096 }
+        clicks: { type: integer, minimum: 0 }
+        explodedAt: { type: integer, nullable: true }
+        elapsedMs: { type: number, minimum: 0, maximum: 86400000, description: Time spent playing so far }
+    FinalState:
+      type: object
+      description: The board as a finished game left it
+      properties:
+        revealed: { type: array, items: { type: integer } }
+        flags: { type: array, items: { type: integer } }
+        explodedAt: { type: integer, nullable: true }
