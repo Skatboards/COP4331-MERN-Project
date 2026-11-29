@@ -5,7 +5,7 @@ import { formatDate } from '../game/dates';
 import type { DayStatus, WeekDay } from '../game/week';
 
 // The symbol and colors for each kind of day
-const LOOK: Record<DayStatus, { mark: string; background: string; border: string; text: string }> = {
+export const LOOK: Record<DayStatus, { mark: string; background: string; border: string; text: string }> = {
   won: { mark: '✓', background: colors.brandSoft, border: colors.brand, text: colors.brandText },
   lost: { mark: '✕', background: colors.surfaceAlt, border: colors.line, text: colors.textSoft },
   progress: { mark: '…', background: colors.amberSoft, border: colors.amberText, text: colors.amberText },

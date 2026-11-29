@@ -31,10 +31,15 @@ function clamp(value: number, min: number, max: number) {
 export default function PlayScreen(){
     // /play?seed=daily-2026-11-03 opens that past day as a random board.
     // Anything else (no seed, today, the future, before launch) opens today's board.
-    const params = useLocalSearchParams<{ seed?: string }>();
+    // /play?seed=daily-2026-11-03 opens a past day as a random board.
+    // Add &mode=archive and it opens as an archive board instead.
+    // Anything else (no seed, today, the future, before launch) opens today's board.
+    const params = useLocalSearchParams<{ seed?: string; mode?: string }>();
     const pastDate = seedDate(params.seed);
-    const isRandom = pastDate !== null && pastDate >= LAUNCH_DATE && pastDate < todayKey();
-    const seed = isRandom ? `daily-${pastDate}` : dailySeed(new Date());
+    const isPast = pastDate !== null && pastDate >= LAUNCH_DATE && pastDate < todayKey();
+    const isArchive = isPast && params.mode === 'archive';
+    const isRandom = isPast && !isArchive;
+    const seed = isPast ? `daily-${pastDate}` : dailySeed(new Date());
     const storageKey = `sweeple.game.${seed}`;
 
     const board = useMemo(() => generateBoard(seed), [seed]);
@@ -47,7 +52,7 @@ export default function PlayScreen(){
     const [game, setGame] = useState<GameState>(() => newGame(board, seed));
     const revealed = useMemo(()=> new Set(game.revealed), [game.revealed]);
     const flags = useMemo(()=> new Set(game.flags), [game.flags]);
-    const date = isRandom
+    const date = isPast
         ? formatDate(pastDate, 'weekdayLong')
         : new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});    const [flagMode, setFlagMode] = useState(false);
     const minesLeft = board.mineCount - game.flags.length;
@@ -187,7 +192,7 @@ export default function PlayScreen(){
                 status: next.status,
                 efficiency: next.status === 'won' ? efficiency(parClicks(board), next.clicks) : 0,
                 completionPercentage: percentCleared(next),
-                mode: isRandom ? 'random' : 'daily',
+                mode: isArchive ? 'archive' : isRandom ? 'random' : 'daily',
             })
             .then(()=> setRecorded((count)=> count+1))
             .catch(()=>{});
@@ -231,7 +236,7 @@ export default function PlayScreen(){
                 </Pressable>
 
                 <View style={styles.topline}>
-                    <Text style = {styles.title}>{isRandom ? 'Random board' : "Today's board"}</Text>
+                    <Text style = {styles.title}>{isArchive ? 'Archive board' : isRandom ? 'Random board' : "Today's board"}</Text>
                 </View>
 
                 <View style={styles.frame}>
@@ -298,9 +303,10 @@ export default function PlayScreen(){
                 ) : null}
                 <Leaderboard
                     seed={seed}
-                    title={isRandom ? `Leaderboard for ${formatDate(pastDate, 'short')}` : "Today's leaderboard"}
+                    title={isPast ? `Leaderboard for ${formatDate(pastDate, 'short')}` : "Today's leaderboard"}
                     reloadKey={recorded}
-                />                {__DEV__ ?(
+                />
+                {__DEV__ ?(
                     <Pressable onPress={resetForTesting}>
                         <Text style={styles.devReset}> Reset (testing only)</Text>
                     </Pressable>

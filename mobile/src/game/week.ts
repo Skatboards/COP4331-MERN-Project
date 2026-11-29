@@ -7,7 +7,7 @@ export type WeekDay = { date: string; status: DayStatus; attempt: Attempt | null
 
 // The first day someone could have played: launch day, or the day their
 // account was made if that's later. Earlier days don't count as "missed".
-function firstPlayableDay(createdAt?: string): string {
+export function firstPlayableDay(createdAt?: string): string {
   if (!createdAt) return LAUNCH_DATE;
   const created = new Date(createdAt);
   if (Number.isNaN(created.getTime())) return LAUNCH_DATE;
@@ -15,7 +15,7 @@ function firstPlayableDay(createdAt?: string): string {
   return day > LAUNCH_DATE ? day : LAUNCH_DATE;
 }
 
-function statusFor(date: string, attempt: Attempt | null, today: string, firstDay: string): DayStatus {
+export function statusFor(date: string, attempt: Attempt | null, today: string, firstDay: string): DayStatus {
   if (attempt?.status === 'won') return 'won';
   if (attempt?.status === 'lost') return 'lost';
   if (attempt?.status === 'in_progress') return 'progress';
