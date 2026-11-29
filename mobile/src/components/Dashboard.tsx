@@ -12,20 +12,20 @@ import { formatDate, todayKey, addDays } from '../game/dates';
 import { lastSevenDays } from '../game/week';
 import StatTile from './StatTile';
 import { getBoard } from '../api/boards';
-import { dailySeed, generateBoard } from '../game/minesweeper';
 import { boardDifficulty } from '../game/difficulty';
 import BoardPreview from './BoardPreview';
 import DifficultyBadge from './DifficultyBadge';
 import WeekStrip from './WeekStrip';
 import Leaderboard from './Leaderboard';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 
 // Home screen for signed-in players (the website's DashboardPage)
 export default function Dashboard() {
   const { token, user, logout } = useAuth();
-  const today = todayKey();
-
-  const seed = dailySeed(new Date());
-  const { minClicks, difficulty } = useMemo(() => boardDifficulty(generateBoard(seed)), [seed]);
+  const { today: loadedToday, error: boardError, retry: retryBoard } = useTodayBoard();
+  const today = loadedToday?.date ?? todayKey();
+  const seed = loadedToday?.seed ?? null;
+  const details = useMemo(() => loadedToday ? boardDifficulty(loadedToday.board) : null, [loadedToday]);
   const [data, setData] = useState<{ attempts: Attempt[]; stats: ArchiveStats } | null>(null);
   const [error, setError] = useState('');
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!token) return;
     let active = true;
-    getMyAttempts(token, 20)
+    getMyAttempts(token, { limit: 20 })
       .then((result) => {
         if (active) setData(result);
       })
@@ -52,6 +52,7 @@ export default function Dashboard() {
   }, [token]);
   // How many people have solved today's board
 useEffect(() => {
+  if (!seed) return;
   let active = true;
   getBoard(seed)
     .then(({ board }) => {
@@ -124,14 +125,22 @@ useEffect(() => {
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {/* Today's board */}
         <View style={styles.todayCard}>
-        <Link href="/play" asChild>
-            <Pressable style={styles.previewLink}>
-            <BoardPreview seed={seed} />
-            </Pressable>
-        </Link>
+        {loadedToday ? (
+          <Link href="/play" asChild>
+              <Pressable style={styles.previewLink}>
+              <BoardPreview board={loadedToday.board} />
+              </Pressable>
+          </Link>
+        ) : null}
         <Text style={styles.cardEyebrow}>DAILY PUZZLE</Text>
         <Text style={styles.cardTitle}>Today’s board</Text>
-        <DifficultyBadge difficulty={difficulty} minClicks={minClicks} />
+        {details ? <DifficultyBadge difficulty={details.difficulty} minClicks={details.minClicks} /> : null}
+        {boardError ? (
+          <View style={styles.boardError}>
+            <Text style={styles.error}>{boardError}</Text>
+            <Pressable onPress={retryBoard}><Text style={styles.textLink}>Try again</Text></Pressable>
+          </View>
+        ) : null}
         <Text style={styles.solvedBy}>
             Solved by{' '}
             <Text style={styles.solvedByCount}>{solvedBy === null ? '–' : solvedBy.toLocaleString('en-US')}</Text>
@@ -273,4 +282,5 @@ const styles = StyleSheet.create({
   },
   statLabel: { fontSize: 13, color: colors.textSoft },
   statValue: { fontSize: 13, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+  boardError: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 });

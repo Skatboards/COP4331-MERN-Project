@@ -1,400 +1,632 @@
-import { View, Text, Pressable, StyleSheet, ScrollView, useWindowDimensions, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { colors } from '../constants/sweeple';
-import { useMemo, useState, useEffect, useRef } from 'react';
-import { dailySeed, generateBoard, parClicks, efficiency } from '../game/minesweeper';
-import Cell  from '../components/minesweeper/Cell';
-import { newGame, type GameState } from '../game/state';
-import { revealCell, toggleFlag, chordCell, parseSavedGame } from '../game/state';
-import AsyncStorage from '@react-native-async-storage/async-storage'
-import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-native-reanimated';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useAuth } from '../auth/AuthProvider';
-import { getGameProgress, saveGameProgress, submitAttempt } from '../api/boards';
+import { colors } from '../constants/sweeple';
+import Cell from '../components/minesweeper/Cell';
 import Leaderboard from '../components/Leaderboard';
-import { LAUNCH_DATE, formatDate, seedDate, todayKey } from '../game/dates';
+import { useAuth } from '../auth/AuthProvider';
+import {
+  getBoardLayout,
+  getGameProgress,
+  getTodayBoard,
+  saveGameProgress,
+  submitAttempt,
+  type LoadedBoard,
+} from '../api/boards';
+import type { FinishedGame, PlayedGame, PlayMode } from '../api/types';
+import { efficiency, parClicks } from '../game/minesweeper';
+import {
+  chordCell,
+  newGame,
+  parseSavedGame,
+  revealCell,
+  toggleFlag,
+  type GameState,
+} from '../game/state';
+import { formatDate, seedDate } from '../game/dates';
 
-const seed = dailySeed(new Date());
 const GAP = 1;
 const SCREEN_PAD = 12;
 const FRAME_EDGE = 2 * (8 + 1);
 const BOARD_EDGE = 2 * (4 + 1);
-const storageKey = `sweeple.game.${seed}`;
 const MAX_ZOOM = 3;
+const MAX_TIME_MS = 24 * 60 * 60 * 1000;
 
 function clamp(value: number, min: number, max: number) {
-    'worklet';
-    return Math.min(Math.max(value, min), max)
+  'worklet';
+  return Math.min(Math.max(value, min), max);
 }
 
-export default function PlayScreen(){
-    // /play?seed=daily-2026-11-03 opens that past day as a random board.
-    // Anything else (no seed, today, the future, before launch) opens today's board.
-    // /play?seed=daily-2026-11-03 opens a past day as a random board.
-    // Add &mode=archive and it opens as an archive board instead.
-    // Anything else (no seed, today, the future, before launch) opens today's board.
-    const params = useLocalSearchParams<{ seed?: string; mode?: string }>();
-    const pastDate = seedDate(params.seed);
-    const isPast = pastDate !== null && pastDate >= LAUNCH_DATE && pastDate < todayKey();
-    const isArchive = isPast && params.mode === 'archive';
-    const isRandom = isPast && !isArchive;
-    const seed = isPast ? `daily-${pastDate}` : dailySeed(new Date());
-    const storageKey = `sweeple.game.${seed}`;
+function formatDuration(milliseconds: number) {
+  const total = Math.floor(milliseconds / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
 
-    const board = useMemo(() => generateBoard(seed), [seed]);
-    
-    const { width } = useWindowDimensions();
-    const room = width - 2 * SCREEN_PAD - FRAME_EDGE - BOARD_EDGE - (board.cols - 1) * GAP;
-    const tile = Math.max(18, Math.min(32, Math.floor(room / board.cols)));
-    const viewWidth = board.cols * tile + (board.cols - 1) * GAP;
-    const viewHeight = board.rows * tile + (board.rows - 1) * GAP;
-    const [game, setGame] = useState<GameState>(() => newGame(board, seed));
-    const revealed = useMemo(()=> new Set(game.revealed), [game.revealed]);
-    const flags = useMemo(()=> new Set(game.flags), [game.flags]);
-    const date = isPast
-        ? formatDate(pastDate, 'weekdayLong')
-        : new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});    const [flagMode, setFlagMode] = useState(false);
-    const minesLeft = board.mineCount - game.flags.length;
-    const finished = game.status !== 'playing';
-    const won = game.status === 'won';
-    const[loaded, setloaded] = useState(false);
-    const scale = useSharedValue(1);
-    const x = useSharedValue(0);
-    const y = useSharedValue(0);
-    const pinchStart = useSharedValue({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0});
-    const panStart = useSharedValue({ x: 0, y: 0});
-    const [recorded, setRecorded] = useState(0);
-    const { token, loading: authLoading} = useAuth();
-    const savedMilestone = useRef(0);
-    const safeCells = board.rows * board.cols - board.mineCount;
-    function percentCleared(g: GameState) {
-        return Math.floor((new Set(g.revealed).size / safeCells) * 100);
+async function loadRequestedBoard(
+  seed: string | undefined,
+  requestedMode: string | undefined,
+): Promise<{ loaded: LoadedBoard; mode: PlayMode }> {
+  if (!requestedMode || requestedMode === 'daily') {
+    return { loaded: await getTodayBoard(), mode: 'daily' as const };
+  }
+
+  if (requestedMode !== 'archive' && requestedMode !== 'random') {
+    throw new Error('Invalid play mode.');
+  }
+  if (!seed || !seedDate(seed)) {
+    throw new Error(`A board seed is required for ${requestedMode} mode.`);
+  }
+
+  return { loaded: await getBoardLayout(seed), mode: requestedMode };
+}
+
+export default function PlayScreen() {
+  const params = useLocalSearchParams<{ seed?: string; mode?: string }>();
+  const requestedSeed = Array.isArray(params.seed) ? params.seed[0] : params.seed;
+  const requestedMode = Array.isArray(params.mode) ? params.mode[0] : params.mode;
+  const [loaded, setLoaded] = useState<{ loaded: LoadedBoard; mode: PlayMode } | null>(null);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoaded(null);
+    setError('');
+    loadRequestedBoard(requestedSeed, requestedMode)
+      .then((result) => {
+        if (active) setLoaded(result);
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+        setError(requestError instanceof Error ? requestError.message : 'Could not load this board.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestedSeed, requestedMode, reload]);
+
+  if (!loaded) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        {error ? (
+          <View style={styles.loadError}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable style={styles.retryButton} onPress={() => setReload((value) => value + 1)}>
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+            <Pressable onPress={() => router.back()}><Text style={styles.backText}>Back</Text></Pressable>
+          </View>
+        ) : <ActivityIndicator color={colors.brand} />}
+      </SafeAreaView>
+    );
+  }
+
+  return <PlayableBoard key={loaded.loaded.seed} loaded={loaded.loaded} mode={loaded.mode} />;
+}
+
+type SyncIssue =
+  | { kind: 'load'; message: string }
+  | { kind: 'progress'; message: string; game: GameState; completionPercentage: number }
+  | { kind: 'attempt'; message: string; game: GameState };
+
+function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }) {
+  const { seed, date, board } = loaded;
+  const storageKey = `sweeple.game.${seed}`;
+  const { width } = useWindowDimensions();
+  const room = width - 2 * SCREEN_PAD - FRAME_EDGE - BOARD_EDGE - (board.cols - 1) * GAP;
+  const tile = Math.max(18, Math.min(32, Math.floor(room / board.cols)));
+  const viewWidth = board.cols * tile + (board.cols - 1) * GAP;
+  const viewHeight = board.rows * tile + (board.rows - 1) * GAP;
+  const [game, setGame] = useState<GameState>(() => newGame(board, seed));
+  const gameRef = useRef(game);
+  const [ready, setReady] = useState(false);
+  const [flagMode, setFlagMode] = useState(false);
+  const [recorded, setRecorded] = useState(0);
+  const [playedResult, setPlayedResult] = useState<PlayedGame | null>(null);
+  const [syncIssue, setSyncIssue] = useState<SyncIssue | null>(null);
+  const [loadReload, setLoadReload] = useState(0);
+  const [clock, setClock] = useState(0);
+  const { token, loading: authLoading } = useAuth();
+  const savedMilestone = useRef(0);
+  const runStart = useRef<number | null>(null);
+  const submitted = useRef(false);
+  const safeCells = board.rows * board.cols - board.mineCount;
+  const par = useMemo(() => parClicks(board), [board]);
+  const revealed = useMemo(() => new Set(game.revealed), [game.revealed]);
+  const flags = useMemo(() => new Set(game.flags), [game.flags]);
+  const finished = game.status !== 'playing';
+  const won = game.status === 'won';
+  const score = won ? playedResult?.efficiency ?? efficiency(par, game.clicks) : 0;
+  const isPast = mode !== 'daily';
+  const isArchive = mode === 'archive';
+  const isRandom = mode === 'random';
+  const minesLeft = board.mineCount - game.flags.length;
+
+  const scale = useSharedValue(1);
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  const pinchStart = useSharedValue({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0 });
+  const panStart = useSharedValue({ x: 0, y: 0 });
+
+  function percentCleared(value: GameState) {
+    if (safeCells <= 0) return 100;
+    return Math.floor((new Set(value.revealed).size / safeCells) * 100);
+  }
+
+  function elapsedNow() {
+    const saved = game.elapsedMs ?? 0;
+    return Math.min(MAX_TIME_MS, saved + (runStart.current === null ? 0 : Date.now() - runStart.current));
+  }
+
+  function withElapsed(next: GameState) {
+    const at = Date.now();
+    const elapsed = Math.min(
+      MAX_TIME_MS,
+      (next.elapsedMs ?? 0) + (game.clicks > 0 && runStart.current !== null ? at - runStart.current : 0),
+    );
+    const timed = next.clicks > 0 ? { ...next, elapsedMs: Math.round(elapsed) } : next;
+    runStart.current = timed.status === 'playing' && timed.clicks > 0 ? at : null;
+    return timed;
+  }
+
+  function finishedPayload(value: GameState): FinishedGame {
+    const status = value.status === 'won' ? 'won' : 'lost';
+    return {
+      clicks: value.clicks,
+      status,
+      efficiency: status === 'won' ? efficiency(par, value.clicks) : 0,
+      completionPercentage: percentCleared(value),
+      timeMs: Math.round(value.elapsedMs ?? 0),
+      mode,
+      finalState: {
+        revealed: value.revealed,
+        flags: value.flags,
+        explodedAt: value.explodedAt,
+      },
+    };
+  }
+
+  async function recordAttempt(value: GameState) {
+    if (!token) return;
+    try {
+      await submitAttempt(token, seed, finishedPayload(value));
+      submitted.current = true;
+      setSyncIssue(null);
+      setRecorded((count) => count + 1);
+    } catch (requestError) {
+      setSyncIssue({
+        kind: 'attempt',
+        game: value,
+        message: requestError instanceof Error ? requestError.message : 'Could not save your finished game.',
+      });
+    }
+  }
+
+  async function saveProgress(value: GameState, completionPercentage: number) {
+    if (!token) return;
+    try {
+      await saveGameProgress(token, seed, value, completionPercentage);
+      setSyncIssue(null);
+    } catch (requestError) {
+      setSyncIssue({
+        kind: 'progress',
+        game: value,
+        completionPercentage,
+        message: requestError instanceof Error ? requestError.message : 'Could not sync your progress.',
+      });
+    }
+  }
+
+  useEffect(() => {
+    gameRef.current = game;
+  }, [game]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    let active = true;
+    setReady(false);
+    setSyncIssue(null);
+    setPlayedResult(null);
+    submitted.current = false;
+    savedMilestone.current = 0;
+    runStart.current = null;
+
+    async function restore() {
+      const raw = await AsyncStorage.getItem(storageKey).catch(() => null);
+      const local = parseSavedGame(raw, seed, board.rows * board.cols);
+      if (!token) {
+        const restored = local ?? newGame(board, seed);
+        if (active) {
+          setGame(restored);
+          if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
+        }
+        return;
+      }
+
+      try {
+        const { game: serverGame, played } = await getGameProgress(token, seed);
+        if (!active) return;
+        if (played) {
+          setPlayedResult(played);
+          const final = played.finalState;
+          setGame({
+            seed,
+            revealed: final?.revealed ?? Array.from({ length: board.rows * board.cols }, (_, index) => index)
+              .filter((index) => !board.isMine[index]),
+            flags: final?.flags ?? [],
+            clicks: played.clicks,
+            status: played.status,
+            explodedAt: final?.explodedAt ?? null,
+            elapsedMs: played.timeMs ?? undefined,
+          });
+          submitted.current = true;
+          return;
+        }
+
+        const fromServer = parseSavedGame(
+          serverGame ? JSON.stringify(serverGame) : null,
+          seed,
+          board.rows * board.cols,
+        );
+        const restored = fromServer ?? local ?? newGame(board, seed);
+        setGame(restored);
+        savedMilestone.current = fromServer ? Math.floor(percentCleared(fromServer) / 10) * 10 : 0;
+        if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
+        if (!fromServer && restored.status !== 'playing' && restored.clicks > 0) {
+          void recordAttempt(restored);
+        }
+      } catch (requestError) {
+        if (!active) return;
+        const restored = local ?? newGame(board, seed);
+        setGame(restored);
+        if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
+        setSyncIssue({
+          kind: 'load',
+          message: requestError instanceof Error ? requestError.message : 'Could not load your saved game.',
+        });
+      }
     }
 
-    const pinch = Gesture.Pinch()
-    .onStart((e) => {
-        pinchStart.value = {
-            scale: scale.value,
-            x: x.value,
-            y: y.value,
-            focalX: e.focalX - viewWidth / 2,
-            focalY: e.focalY - viewHeight / 2,
-        };
+    restore().finally(() => {
+      if (active) setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authLoading, token, seed, storageKey, board, loadReload]);
+
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(storageKey, JSON.stringify(game)).catch(() => undefined);
+  }, [game, ready, storageKey]);
+
+  useEffect(() => {
+    if (!ready || game.status !== 'playing' || game.clicks === 0) return;
+    const timer = setInterval(() => setClock((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [ready, game.status, game.clicks]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const current = gameRef.current;
+      if (nextState !== 'active') {
+        if (runStart.current === null) return;
+        const elapsedMs = Math.min(MAX_TIME_MS, (current.elapsedMs ?? 0) + Date.now() - runStart.current);
+        runStart.current = null;
+        setGame({ ...current, elapsedMs: Math.round(elapsedMs) });
+      } else if (current.status === 'playing' && current.clicks > 0 && runStart.current === null) {
+        runStart.current = Date.now();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  function update(moved: GameState) {
+    if (moved === game) return;
+    const next = withElapsed(moved);
+    setGame(next);
+    if (!token) return;
+
+    if (next.status !== 'playing') {
+      if (!submitted.current) void recordAttempt(next);
+      return;
+    }
+
+    const milestone = Math.floor(percentCleared(next) / 10) * 10;
+    if (milestone > savedMilestone.current) {
+      savedMilestone.current = milestone;
+      void saveProgress(next, percentCleared(next));
+    }
+  }
+
+  function retrySync() {
+    if (!syncIssue) return;
+    if (syncIssue.kind === 'load') {
+      setLoadReload((value) => value + 1);
+    } else if (syncIssue.kind === 'attempt') {
+      void recordAttempt(syncIssue.game);
+    } else {
+      void saveProgress(syncIssue.game, syncIssue.completionPercentage);
+    }
+  }
+
+  function onCellPress(index: number) {
+    if (revealed.has(index)) update(chordCell(board, game, index));
+    else if (flagMode) update(toggleFlag(game, index));
+    else update(revealCell(board, game, index));
+  }
+
+  function onCellLongPress(index: number) {
+    if (!revealed.has(index)) update(toggleFlag(game, index));
+  }
+
+  function resetForTesting() {
+    AsyncStorage.removeItem(storageKey).catch(() => undefined);
+    runStart.current = null;
+    submitted.current = false;
+    savedMilestone.current = 0;
+    setSyncIssue(null);
+    setPlayedResult(null);
+    setGame(newGame(board, seed));
+  }
+
+  const pinch = Gesture.Pinch()
+    .onStart((event) => {
+      pinchStart.value = {
+        scale: scale.value,
+        x: x.value,
+        y: y.value,
+        focalX: event.focalX - viewWidth / 2,
+        focalY: event.focalY - viewHeight / 2,
+      };
     })
-    .onUpdate((e) => {
-        const start = pinchStart.value;
-        const s = clamp(start.scale * e.scale, 1, MAX_ZOOM);
-        const k = s/ start.scale;
-        const maxX= ((s-1) * viewWidth) / 2;
-        const maxY = ((s-1) * viewHeight) / 2;
-        scale.value = s;
-        x.value = clamp(e.focalX - viewWidth / 2 - k * (start.focalX - start.x), -maxX, maxX);
-        y.value = clamp(e.focalY - viewHeight / 2 - k * (start.focalY - start.y), -maxY, maxY);
+    .onUpdate((event) => {
+      const start = pinchStart.value;
+      const nextScale = clamp(start.scale * event.scale, 1, MAX_ZOOM);
+      const ratio = nextScale / start.scale;
+      const maxX = ((nextScale - 1) * viewWidth) / 2;
+      const maxY = ((nextScale - 1) * viewHeight) / 2;
+      scale.value = nextScale;
+      x.value = clamp(event.focalX - viewWidth / 2 - ratio * (start.focalX - start.x), -maxX, maxX);
+      y.value = clamp(event.focalY - viewHeight / 2 - ratio * (start.focalY - start.y), -maxY, maxY);
     })
     .onEnd(() => {
-        if (scale.value < 1.1){
-            scale.value = withTiming(1);
-            x.value = withTiming(0);
-            y.value = withTiming(0);
-        }
+      if (scale.value < 1.1) {
+        scale.value = withTiming(1);
+        x.value = withTiming(0);
+        y.value = withTiming(0);
+      }
     });
 
-    const pan = Gesture.Pan()
-        .maxPointers(1)
-        .onStart(()=> {
-            panStart.value = {x: x.value, y: y.value};
-        })
-        .onUpdate((e) => {
-            const maxX = ((scale.value - 1) * viewWidth) / 2;
-            const maxY = ((scale.value - 1) * viewHeight) / 2;
-            x.value = clamp(panStart.value.x + e.translationX, -maxX, maxX);
-            y.value = clamp(panStart.value.y + e.translationY, -maxY, maxY);
-        });
+  const pan = Gesture.Pan()
+    .maxPointers(1)
+    .onStart(() => {
+      panStart.value = { x: x.value, y: y.value };
+    })
+    .onUpdate((event) => {
+      const maxX = ((scale.value - 1) * viewWidth) / 2;
+      const maxY = ((scale.value - 1) * viewHeight) / 2;
+      x.value = clamp(panStart.value.x + event.translationX, -maxX, maxX);
+      y.value = clamp(panStart.value.y + event.translationY, -maxY, maxY);
+    });
 
-    const zoomGesture = Gesture.Simultaneous(pinch, pan);
-    const zoomStyle = useAnimatedStyle(() => ({
-        transform: [{ translateX: x.value }, {translateY: y.value}, { scale: scale.value }],
-    }));
+  const zoomGesture = Gesture.Simultaneous(pinch, pan);
+  const zoomStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
+  }));
+  const elapsed = game.status === 'playing' ? elapsedNow() : game.elapsedMs ?? 0;
+  void clock;
 
-    const score = useMemo(
-        () => (game.status === 'won' ? efficiency(parClicks(board), game.clicks) :0),
-        [board, game.status, game.clicks],
+  if (!ready) {
+    return (
+      <SafeAreaView style={[styles.screen, styles.center]}>
+        <ActivityIndicator color={colors.brand} />
+      </SafeAreaView>
     );
+  }
 
-    useEffect ( () => {
-        if (authLoading) return;
-        let active = true;
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+        <Pressable onPress={() => router.back()} style={styles.back}>
+          <Text style={styles.backText}>Back</Text>
+        </Pressable>
 
-        async function load() {
-            const raw = await AsyncStorage.getItem(storageKey).catch(() => null)
-            const local = parseSavedGame(raw, seed, board.rows * board.cols);
+        <View style={styles.topline}>
+          <View>
+            <Text style={styles.title}>{isArchive ? 'Archive board' : isRandom ? 'Random board' : "Today's board"}</Text>
+            <Text style={styles.date}>{formatDate(date, isPast ? 'weekdayLong' : 'short')}</Text>
+          </View>
+        </View>
 
-            if(!token) {
-                if(local && active) setGame(local);
-                return;
-            }
+        {syncIssue ? (
+          <View style={styles.syncError}>
+            <Text style={styles.errorText}>{syncIssue.message}</Text>
+            <Pressable onPress={retrySync}><Text style={styles.retryText}>Try again</Text></Pressable>
+          </View>
+        ) : null}
 
-            try{
-                const{game: serverGame, played} = await getGameProgress(token, seed);
-                if(!active) return;
+        <View style={styles.frame}>
+          <View style={styles.scoreboard}>
+            <Text style={styles.counter}>Flags {String(minesLeft).padStart(3, '0')}</Text>
+            <Text style={styles.counter}>{String(game.clicks).padStart(3, '0')} clicks</Text>
+            <Text style={styles.counter}>{formatDuration(elapsed)}</Text>
+          </View>
+          <View style={styles.board}>
+            <GestureDetector gesture={zoomGesture}>
+              <View style={[styles.viewport, { width: viewWidth, height: viewHeight }]}>
+                <Animated.View style={[styles.grid, { width: viewWidth }, zoomStyle]}>
+                  {board.isMine.map((isMine, index) => (
+                    <Cell
+                      key={index}
+                      size={tile}
+                      revealed={revealed.has(index)}
+                      adjacent={board.adjacent[index]}
+                      index={index}
+                      onPress={onCellPress}
+                      flagged={flags.has(index)}
+                      onLongPress={onCellLongPress}
+                      showMine={finished && isMine && !revealed.has(index)}
+                      exploded={game.explodedAt === index}
+                      wrongFlag={finished && flags.has(index) && !isMine}
+                      won={won}
+                      disabled={finished}
+                    />
+                  ))}
+                </Animated.View>
+              </View>
+            </GestureDetector>
+          </View>
+        </View>
 
-                if(played){
-                    setGame({
-                        seed,
-                        revealed: Array.from({ length: board.rows * board.cols}, (_, i) => i). filter(
-                            (i) => !board.isMine[i],
-                        ),
-                        flags: [],
-                        clicks: played.clicks,
-                        status: played.status,
-                        explodedAt: null,
-                    });
-                    return;
-                }
+        {finished ? (
+          <View style={styles.result}>
+            <Text style={styles.resultTitle}>{won ? 'Board cleared!' : 'Boom.'}</Text>
+            <Text style={styles.resultCopy}>
+              {won
+                ? `${game.clicks} clicks - ${score}% efficiency - ${formatDuration(elapsed)}`
+                : `${playedResult?.completionPercentage ?? percentCleared(game)}% cleared after ${game.clicks} clicks.`}
+            </Text>
+          </View>
+        ) : (
+          <Pressable
+            style={[styles.modeButton, flagMode && styles.modeButtonOn]}
+            onPress={() => setFlagMode(!flagMode)}
+          >
+            <Text style={styles.modeText}>{flagMode ? 'Tapping places flags' : 'Tapping reveals tiles'}</Text>
+          </Pressable>
+        )}
 
-                const fromServer = parseSavedGame(
-                    serverGame ? JSON.stringify(serverGame) : null,
-                    seed,
-                    board.rows * board.cols,
-                );
-                const restored = fromServer ?? local;
-                if (restored) setGame(restored);
-                    savedMilestone.current = fromServer ? Math.floor(percentCleared(fromServer) / 10) * 10 : 0;
-                } catch {
-                if (local && active) setGame(local);
-                }
-         }
-        
+        {isRandom ? (
+          <View style={styles.randomBox}>
+            <Text style={styles.randomNote}>
+              Random boards count on that day's leaderboard, but not toward your streak.
+            </Text>
+            <Pressable style={styles.randomButton} onPress={() => router.replace('/random')}>
+              <Text style={styles.randomButtonText}>Another random board</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
-        load().finally(() => {
-            if (active) setloaded(true);
-        });
-        return() => {
-            active = false;
-        };
-        }, [authLoading, token]);
+        <Leaderboard
+          seed={seed}
+          title={isPast ? `Leaderboard for ${formatDate(date, 'short')}` : "Today's leaderboard"}
+          reloadKey={recorded}
+        />
 
-
-    useEffect(() => {
-        if(!loaded) return;
-        AsyncStorage.setItem(storageKey, JSON.stringify(game)). catch(() => {});
-    }, [game, loaded]);
-
-    function update(next: GameState) {
-        if(next === game) return;
-        setGame(next);
-        if (!token) return;
-
-        if(next.status !== 'playing') {
-            submitAttempt(token, seed, {
-                clicks: next.clicks,
-                status: next.status,
-                efficiency: next.status === 'won' ? efficiency(parClicks(board), next.clicks) : 0,
-                completionPercentage: percentCleared(next),
-                mode: isArchive ? 'archive' : isRandom ? 'random' : 'daily',
-            })
-            .then(()=> setRecorded((count)=> count+1))
-            .catch(()=>{});
-            return;
-        }
-
-        const milestone = Math.floor(percentCleared(next) /10 ) * 10;
-        if(milestone > savedMilestone.current) {
-            savedMilestone.current = milestone;
-            saveGameProgress(token, seed, next, percentCleared(next)).catch(() => {});
-        }
-    }
-
-    function onCellPress(index: number) {
-        if(revealed.has(index)) update(chordCell(board, game, index));
-        else if (flagMode) update(toggleFlag(game, index));
-        else update(revealCell(board, game, index));
-    }
-
-    function onCellLongPress(index: number) {
-        if(!revealed.has(index)) update(toggleFlag(game, index));
-    }
-    function resetForTesting(){
-        AsyncStorage.removeItem(storageKey).catch(() => {});
-        setGame(newGame(board, seed));
-    }
-
-    if(!loaded){
-        return(
-            <SafeAreaView style={[styles.screen, styles.center]}>
-                <ActivityIndicator color={colors.brand}/>
-            </SafeAreaView>
-        );
-    }
-
-    return(
-        <SafeAreaView style={styles.screen}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-                <Pressable onPress={() => router.back()} style={styles.back}>
-                    <Text style = {styles.backText}>← Back</Text>
-                </Pressable>
-
-                <View style={styles.topline}>
-                    <Text style = {styles.title}>{isArchive ? 'Archive board' : isRandom ? 'Random board' : "Today's board"}</Text>
-                </View>
-
-                <View style={styles.frame}>
-                    <View style={styles.scoreboard}>
-                        <Text style={styles.counter}>⚑ {String(minesLeft).padStart(3, '0')} </Text>
-                        <Text style={styles.counter}>{String(game.clicks).padStart(3, '0')} clicks</Text>
-                    </View>
-                    <View style={styles.board}>
-                        <GestureDetector gesture={zoomGesture}>
-                        <View style={[styles.viewport, { width: viewWidth, height: viewHeight }]}>
-                            <Animated.View style={[styles.grid, {width: viewWidth }, zoomStyle ]}>
-                            {board.isMine.map(( isMine, index) => (
-                                <Cell 
-                                key={index} 
-                                size = {tile} 
-                                revealed = {revealed.has(index)} 
-                                adjacent = {board.adjacent[index]}
-                                index = {index}
-                                onPress = {onCellPress}
-                                flagged = {flags.has(index)}
-                                onLongPress={onCellLongPress}
-                                showMine={finished && isMine && !revealed.has(index)}
-                                exploded = {game.explodedAt === index}
-                                wrongFlag = {finished && flags.has(index) && !isMine}
-                                won = {won}
-                                disabled={finished}
-                                
-                                />
-                            ))}
-                            </Animated.View>
-                        </View>
-                        </GestureDetector>
-                    </View>
-
-                </View>
-                {finished ? (
-                    <View style={styles.result}>
-                        <Text style = {styles.resultTitle}>{won ? 'Board cleared!' : 'Boom.'}</Text>
-                        <Text style = {styles.resultCopy}>
-                            {won
-                            ? `${game.clicks} clicks * ${score}% efficiency`
-                            : `You hit a mine after ${game.clicks} clicks.`}
-                            
-                        </Text>
-                    </View>
-                ) :(
-                <Pressable
-                    style={[styles.modeButton, flagMode && styles.modeButtonOn]}
-                    onPress={() => setFlagMode(!flagMode)}
-                >
-                    <Text style={styles.modeText}>
-                        {flagMode ? '⚑ Tapping places flags' : 'Tapping reveals tiles'}
-                    </Text>
-                </Pressable> )}
-                {isRandom ? (
-                    <View style={styles.randomBox}>
-                        <Text style={styles.randomNote}>
-                            Random boards are past days. They count on that day's leaderboard, but not toward your streak.
-                        </Text>
-                        <Pressable style={styles.randomButton} onPress={() => router.replace('/random')}>
-                            <Text style={styles.randomButtonText}>Another random board →</Text>
-                        </Pressable>
-                    </View>
-                ) : null}
-                <Leaderboard
-                    seed={seed}
-                    title={isPast ? `Leaderboard for ${formatDate(pastDate, 'short')}` : "Today's leaderboard"}
-                    reloadKey={recorded}
-                />
-                {__DEV__ ?(
-                    <Pressable onPress={resetForTesting}>
-                        <Text style={styles.devReset}> Reset (testing only)</Text>
-                    </Pressable>
-                ):null}
-            </ScrollView>
-        </SafeAreaView>
-    );
+        {__DEV__ ? (
+          <Pressable onPress={resetForTesting}>
+            <Text style={styles.devReset}>Reset (testing only)</Text>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
 }
 
 const styles = StyleSheet.create({
-    screen: {flex: 1, backgroundColor: colors.page, paddingHorizontal: 24},
-    back: {alignSelf: 'flex-start', paddingVertical: 8, marginTop: 8},
-    backText: { fontSize: 15, fontWeight: '600', color: colors.brandText},
-    topline: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 16, marginBottom: 20},
-    title: { fontSize: 24, fontWeight: '800', letterSpacing: -0.6, color: colors.text},
-    date: { fontSize: 13, color: colors.muted},
-    content: { paddingHorizontal: SCREEN_PAD, paddingBottom: 40},
-    frame: {
-        alignSelf: 'center',
-        padding: 8,
-        borderWidth: 1,
-        borderColor: colors.line,
-        borderRadius: 12,
-        backgroundColor: colors.surfaceTint,
-    },
-    board: {
-        padding: 4,
-        borderWidth: 1,
-        borderColor: colors.line,
-        borderRadius: 7,
-        backgroundColor: colors.surfaceTint,
-    },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP},
-    scoreboard: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingVertical: 8,
-        paddingHorizontal: 10,
-        marginBottom: 8,
-        borderWidth: 1,
-        borderColor: colors.line,
-        borderRadius: 8,
-        backgroundColor: colors.surface,
-    },
-    counter: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: colors.brand,
-        fontVariant: ['tabular-nums'],
-    },
-    modeButton: {
-        height: 50,
-        marginTop: 16,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.line,
-        backgroundColor: colors.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    modeButtonOn: {backgroundColor: colors.lime, borderColor: colors.brand},
-    modeText: {fontSize: 15, fontWeight: '700', color: colors.text },
-    result: {
-        marginTop: 16,
-        padding: 16,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.line,
-        backgroundColor: colors.surface,
-        alignItems: 'center',
-        gap: 4,
-    },
-    resultTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
-    resultCopy: { fontSize: 14, color: colors.textSoft},
-    center: {alignItems: 'center', justifyContent: 'center'},
-    devReset: {textAlign: 'center', marginTop: 20, fontSize: 13, color: colors.muted},
-    viewport: { overflow: 'hidden'},
-    randomBox: { marginTop: 16, gap: 10 },
-    randomNote: { fontSize: 12, lineHeight: 18, color: colors.muted },
-    randomButton: {
-        height: 50,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.line,
-        backgroundColor: colors.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    randomButtonText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  screen: { flex: 1, backgroundColor: colors.page, paddingHorizontal: 24 },
+  back: { alignSelf: 'flex-start', paddingVertical: 8, marginTop: 8 },
+  backText: { fontSize: 15, fontWeight: '600', color: colors.brandText },
+  topline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 16, marginBottom: 20 },
+  title: { fontSize: 24, fontWeight: '800', letterSpacing: -0.6, color: colors.text },
+  date: { marginTop: 4, fontSize: 13, color: colors.muted },
+  content: { paddingHorizontal: SCREEN_PAD, paddingBottom: 40 },
+  frame: {
+    alignSelf: 'center',
+    padding: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceTint,
+  },
+  board: {
+    padding: 4,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 7,
+    backgroundColor: colors.surfaceTint,
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  scoreboard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+  },
+  counter: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.brand,
+    fontVariant: ['tabular-nums'],
+  },
+  modeButton: {
+    height: 50,
+    marginTop: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeButtonOn: { backgroundColor: colors.lime, borderColor: colors.brand },
+  modeText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  result: {
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    gap: 4,
+  },
+  resultTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  resultCopy: { fontSize: 14, color: colors.textSoft },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  loadError: { alignItems: 'center', gap: 14, paddingHorizontal: 24 },
+  retryButton: { minHeight: 42, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primary },
+  retryText: { fontSize: 14, fontWeight: '700', color: colors.brandText },
+  errorText: { flex: 1, textAlign: 'center', fontSize: 13, color: colors.error },
+  syncError: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14, padding: 12, borderWidth: 1, borderColor: colors.error, borderRadius: 10, backgroundColor: colors.dangerSoft },
+  devReset: { textAlign: 'center', marginTop: 20, fontSize: 13, color: colors.muted },
+  viewport: { overflow: 'hidden' },
+  randomBox: { marginTop: 16, gap: 10 },
+  randomNote: { fontSize: 12, lineHeight: 18, color: colors.muted },
+  randomButton: {
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  randomButtonText: { fontSize: 15, fontWeight: '700', color: colors.text },
 });

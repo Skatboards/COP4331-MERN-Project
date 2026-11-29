@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, router, useFocusEffect } from 'expo-router';
@@ -13,6 +13,7 @@ import { firstPlayableDay } from '../game/week';
 import { attemptsByDate, daysFrom, missedDays, monthRange, shiftMonth } from '../game/calendar';
 import ArchiveCalendar, { openBoard, type CalendarFilter } from '../components/ArchiveCalendar';
 import StatTile from '../components/StatTile';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 
 const FILTERS: { value: CalendarFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -32,7 +33,8 @@ function monthTitle(month: string) {
 
 export default function ArchiveScreen() {
   const { token, user, logout } = useAuth();
-  const today = todayKey();
+  const { today: loadedToday, error: todayError, retry: retryToday } = useTodayBoard();
+  const today = loadedToday?.date ?? todayKey();
   const thisMonth = today.slice(0, 7);
   const launchMonth = LAUNCH_DATE.slice(0, 7);
 
@@ -43,13 +45,18 @@ export default function ArchiveScreen() {
   const [reload, setReload] = useState(0);
   const range = monthRange(month);
 
+  useEffect(() => {
+    if (loadedToday) setMonth(loadedToday.date.slice(0, 7));
+  }, [loadedToday]);
+
   // Load your games every time this screen comes into view, so a board you
   // just played from here shows up when you come back
   useFocusEffect(
     useCallback(() => {
       if (!token) return;
       let active = true;
-      getMyAttempts(token, 100)
+      setData(null);
+      getMyAttempts(token, { limit: 100, from: range.first, to: range.last })
         .then((result) => {
           if (!active) return;
           setError('');
@@ -66,7 +73,7 @@ export default function ArchiveScreen() {
       return () => {
         active = false;
       };
-    }, [token, reload]),
+    }, [token, range.first, range.last, reload]),
   );
 
   const days = useMemo(
@@ -87,6 +94,7 @@ export default function ArchiveScreen() {
   function retry() {
     setError('');
     setReload((count) => count + 1);
+    if (todayError) retryToday();
   }
 
   return (
@@ -180,9 +188,9 @@ export default function ArchiveScreen() {
                 ))}
               </View>
 
-              {error ? (
+              {error || todayError ? (
                 <View style={styles.errorRow}>
-                  <Text style={styles.errorText}>{error}</Text>
+                  <Text style={styles.errorText}>{error || todayError}</Text>
                   <Pressable onPress={retry} hitSlop={8}>
                     <Text style={styles.linkStrong}>Try again</Text>
                   </Pressable>

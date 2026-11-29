@@ -1,10 +1,9 @@
-import { Share, View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
+import { ActivityIndicator, Share, View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, SITE_URL } from '../constants/sweeple';
 import { Link } from 'expo-router';
 import { useAuth } from '../auth/AuthProvider';
 import { useMemo, useEffect, useState } from 'react';
-import { dailySeed, generateBoard } from '../game/minesweeper';
 import { boardDifficulty } from '../game/difficulty';
 import DifficultyBadge from '../components/DifficultyBadge';
 import BoardPreview from '../components/BoardPreview';
@@ -14,6 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ExternalLink } from '../components/external-link';
 import Leaderboard from '@/components/Leaderboard';
 import Dashboard from '../components/Dashboard';
+import { useTodayBoard } from '../hooks/useTodayBoard';
 
 const rules = [
     { title: 'Starting', copy: "The board automatically reveals today's starting area."},
@@ -24,9 +24,6 @@ const rules = [
 ];
 
 
-// Same seed the play screen uses, so the preview is today's real board
-const seed = dailySeed(new Date());
-
 const perks = [
   { icon: 'flame-outline', title: 'Build a streak', copy: 'Clear a board every day and watch your streak grow. Miss one and you can still catch up from the archive.' },
   { icon: 'stats-chart-outline', title: 'Track your efficiency', copy: 'See your win rate, best score and where you rank against every other sweeper.' },
@@ -35,12 +32,16 @@ const perks = [
 
 export default function LandingScreen() {
     const {user} = useAuth();
-    const { minClicks, difficulty } = useMemo(() => boardDifficulty(generateBoard(seed)), []);
+    const { today, error: boardError, retry: retryBoard } = useTodayBoard();
+    const details = useMemo(() => today ? boardDifficulty(today.board) : null, [today]);
+    const difficulty = details?.difficulty ?? 'Easy';
+    const minClicks = details?.minClicks ?? 0;
     const [solvedBy, setSolvedBy] = useState<number | null>(null);
 
     useEffect(() => {
+    if (!today) return;
     let active = true;
-    getBoard(seed)
+    getBoard(today.seed)
         .then(({ board }) => {
         if (active) setSolvedBy(board.totalCompletions);
         })
@@ -52,9 +53,14 @@ export default function LandingScreen() {
     return () => {
         active = false;
     };
-    }, []);
-    const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    }, [today]);
+    const todayLabel = today
+      ? new Date(`${today.date}T00:00:00Z`).toLocaleDateString('en-US', {
+          weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
+        })
+      : 'Today';
     async function shareToday() {
+        if (!details) return;
         try {
             await Share.share({
             message: `Sweeple · ${todayLabel} (${difficulty})\nOne Minesweeper board a day, the same for everyone. Can you clear it?\n${SITE_URL}/play`,
@@ -79,7 +85,13 @@ export default function LandingScreen() {
                     <Text style={styles.eyebrow}>DAILY MINESWEEPER · {todayLabel.toUpperCase()}</Text>
                     <Text style={styles.headline}>One board a day.{'\n'}The same board for everyone.</Text>
                     <Text style={styles.lede}>Clear today's 16 × 16 field in as few taps as you can, then see how you stack up.</Text>
-                    <DifficultyBadge difficulty={difficulty} minClicks={minClicks} />
+                    {details ? <DifficultyBadge difficulty={difficulty} minClicks={minClicks} /> : null}
+                    {boardError ? (
+                        <View style={styles.boardError}>
+                            <Text style={styles.errorText}>{boardError}</Text>
+                            <Pressable onPress={retryBoard}><Text style={styles.retryText}>Try again</Text></Pressable>
+                        </View>
+                    ) : null}
                     <Text style={styles.solvedBy}>
                         Solved by{' '}
                         <Text style={styles.solvedByCount}>{solvedBy === null ? '–' : solvedBy.toLocaleString('en-US')}</Text>
@@ -96,11 +108,13 @@ export default function LandingScreen() {
                                 <Text style={styles.secondaryButtonText}>Share</Text>
                             </Pressable>
                             </View>
-                    <Link href="/play" asChild>
-                        <Pressable style={styles.previewLink}>
-                            <BoardPreview seed={seed}/>
-                        </Pressable>
-                    </Link>
+                    {today ? (
+                        <Link href="/play" asChild>
+                            <Pressable style={styles.previewLink}>
+                                <BoardPreview board={today.board}/>
+                            </Pressable>
+                        </Link>
+                    ) : !boardError ? <ActivityIndicator color={colors.brand} /> : null}
                     </View>
                 <View style={styles.signInRow}>
                     <Link href="/sign-in" style={styles.signIn}>Sign in</Link>
@@ -244,4 +258,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.brand,
   },
+  boardError: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  errorText: { flex: 1, fontSize: 12, color: colors.error },
+  retryText: { fontSize: 13, fontWeight: '700', color: colors.brandText },
 });

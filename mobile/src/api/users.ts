@@ -5,8 +5,14 @@ export function getCurrentUser(token: string) {
   return apiRequest<{ user: CurrentUser }>('/users/me', { token });
 }
 
-export function getMyAttempts(token: string, limit = 100) {
-  return apiRequest<{ attempts: Attempt[]; stats: ArchiveStats }>(`/users/me/attempts?limit=${limit}`, { token });
+export function getMyAttempts(
+  token: string,
+  options: { limit?: number; from?: string; to?: string } = {},
+) {
+  const query = new URLSearchParams({ limit: String(options.limit ?? 100) });
+  if (options.from) query.set('from', options.from);
+  if (options.to) query.set('to', options.to);
+  return apiRequest<{ attempts: Attempt[]; stats: ArchiveStats }>(`/users/me/attempts?${query}`, { token });
 }
 
 export function getLeaderboard(sort: 'boardsCompleted' | 'efficiency' | 'totalClicks' = 'boardsCompleted', limit = 10) {

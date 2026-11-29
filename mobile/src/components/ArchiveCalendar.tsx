@@ -15,7 +15,7 @@ function lookFor(status: CalendarStatus) {
   return status === 'future' ? FUTURE : LOOK[status];
 }
 
-// Opens a day's board. Today's date falls back to today's board in play.tsx.
+// Opens the selected day's archived board in the play screen.
 export function openBoard(date: string) {
   router.push({ pathname: '/play', params: { seed: `daily-${date}`, mode: 'archive' } });
 }

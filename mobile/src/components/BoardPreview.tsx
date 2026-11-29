@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { colors, numberColors } from '../constants/sweeple';
-import { generateBoard, openingReveal } from '../game/minesweeper';
+import { openingReveal, type Board } from '../game/minesweeper';
 
 const GAP = 1;
 const MAX_TILE = 20;
@@ -10,12 +10,11 @@ const MAX_TILE = 20;
 // Change it if you change any of those paddings.
 const EDGE = 2 * 24 + 2 * 20 + 2 * (4 + 1);
 
-type Props = { seed: string };
+type Props = { board: Board };
 
 // A small picture of a board with its free starting area opened. Just for
 // looks: the landing page wraps it in a link to /play.
-export default function BoardPreview({ seed }: Props) {
-  const board = useMemo(() => generateBoard(seed), [seed]);
+export default function BoardPreview({ board }: Props) {
   const open = useMemo(() => openingReveal(board), [board]);
 
   const { width } = useWindowDimensions();

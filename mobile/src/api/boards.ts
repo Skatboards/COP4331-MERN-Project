@@ -1,5 +1,6 @@
 import { apiRequest } from './client';
-import type { Attempt, Board, BoardAttempt } from './types';
+import type { Board as GameBoard } from '../game/minesweeper';
+import type { Attempt, Board, BoardAttempt, FinishedGame, PlayedGame } from './types';
 import type { GameState } from '../game/state';
 
 export function getBoards(limit = 10) {
@@ -19,14 +20,7 @@ export function getBoardAttempts(seed: string, limit = 10) {
 export function submitAttempt(
   token: string,
   seed: string,
-  result: {
-    clicks: number;
-    status: 'won' | 'lost';
-    efficiency?: number;
-    completionPercentage: number;
-    // Which kind of game this was. The server treats a missing mode as 'daily'.
-    mode?: 'daily' | 'archive' | 'random';
-  },
+  result: FinishedGame,
 ) {
   return apiRequest<{ attempt: Attempt; board: Board }>(
     `/boards/${encodeURIComponent(seed)}/attempts`,
@@ -35,9 +29,51 @@ export function submitAttempt(
 }
 
 export function getGameProgress(token: string, seed: string) {
-  return apiRequest<{ game: GameState | null; played: { status: 'won' | 'lost'; clicks: number } | null }>(
+  return apiRequest<{ game: GameState | null; played: PlayedGame | null }>(
     `/boards/${encodeURIComponent(seed)}/progress`, { token },
   );
+}
+
+type BoardLayout = {
+  seed: string;
+  date: string;
+  rows: number;
+  cols: number;
+  mineCount: number;
+  mines: number[];
+  adjacent: number[];
+  start: number;
+};
+
+export type LoadedBoard = { seed: string; date: string; board: GameBoard };
+
+function toLoadedBoard(layout: BoardLayout): LoadedBoard {
+  const cellCount = layout.rows * layout.cols;
+  const isMine = new Array<boolean>(cellCount).fill(false);
+  for (const cell of layout.mines) {
+    if (Number.isInteger(cell) && cell >= 0 && cell < cellCount) isMine[cell] = true;
+  }
+  return {
+    seed: layout.seed,
+    date: layout.date,
+    board: {
+      rows: layout.rows,
+      cols: layout.cols,
+      mineCount: layout.mineCount,
+      isMine,
+      adjacent: layout.adjacent,
+      mineIndices: layout.mines,
+      start: layout.start,
+    },
+  };
+}
+
+export async function getTodayBoard() {
+  return toLoadedBoard(await apiRequest<BoardLayout>('/boards/today'));
+}
+
+export async function getBoardLayout(seed: string) {
+  return toLoadedBoard(await apiRequest<BoardLayout>(`/boards/${encodeURIComponent(seed)}/layout`));
 }
 
 export function saveGameProgress(token: string, seed: string, game: GameState, completionPercentage: number) {
