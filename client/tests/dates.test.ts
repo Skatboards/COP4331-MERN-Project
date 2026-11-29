@@ -32,6 +32,7 @@ test('random past days are before today and skip played days', () => {
   }
   const played = Array.from({ length: 40 }, (_, i) => addDays(LAUNCH_DATE, i)).filter((d) => d !== '2026-11-01');
   assert.equal(randomPastDate(played, now), '2026-11-01');
+  assert.equal(randomPastDate([...played, '2026-11-01'], now), null);
 });
 
 test('durations print as m:ss', () => {

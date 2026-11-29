@@ -74,8 +74,8 @@ export function boardTitle(seed: string): string {
   return date ? formatDate(date) : seed;
 }
 
-// A past day between launch and yesterday, avoiding the dates in exclude
-// when possible. Returns null when no past day exists yet.
+// A past day between launch and yesterday, excluding every supplied date.
+// Returns null when no unfinished past day is available.
 export function randomPastDate(
   exclude: Iterable<string> = [],
   now = new Date(),
@@ -90,8 +90,8 @@ export function randomPastDate(
     const date = addDays(LAUNCH_DATE, i);
     if (!skip.has(date)) open.push(date);
   }
-  const pool = open.length > 0 ? open : Array.from({ length: count }, (_, i) => addDays(LAUNCH_DATE, i));
-  return pool[Math.floor(random() * pool.length)];
+  if (open.length === 0) return null;
+  return open[Math.floor(random() * open.length)];
 }
 
 // m:ss, or h:mm:ss past an hour

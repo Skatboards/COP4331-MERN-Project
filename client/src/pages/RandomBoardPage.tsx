@@ -5,42 +5,30 @@ import ScoreCard from '../components/ScoreCard';
 import StatTile from '../components/StatTile';
 import Icon from '../components/Icon';
 import { getBoardLayout, type LoadedBoard } from '../api/boards';
-import { getMyAttempts } from '../api/users';
-import { useAuth } from '../auth/useAuth';
 import { useMinesweeper } from '../hooks/useMinesweeper';
 import { useBoardStats } from '../hooks/useBoardStats';
-import { formatDate, isPlayableDate, randomPastDate, seedDate, seedForDate, todayKey } from '../game/dates.ts';
+import { useRandomBoardPicker } from '../hooks/useRandomBoardPicker';
+import { formatDate, isPlayableDate, seedDate, seedForDate, todayKey } from '../game/dates.ts';
 import { solvedByLabel } from '../game/share.ts';
 
 // /random: picks a past day (skipping ones the player has finished) and
 // opens it at /random/:seed
 function PickRandom() {
-  const { token, loading } = useAuth();
-  const [target, setTarget] = useState<string | null>(null);
+  const { date, error, loading, retry } = useRandomBoardPicker();
 
-  useEffect(() => {
-    if (loading) return;
-    let active = true;
-    const pick = (played: string[]) => {
-      if (!active) return;
-      const date = randomPastDate(played);
-      setTarget(date ? `/random/${seedForDate(date)}` : '/play');
-    };
-    if (!token) {
-      Promise.resolve().then(() => pick([]));
-    } else {
-      getMyAttempts(token, { limit: 100 })
-        .then(({ attempts }) => pick(attempts
-          .filter((attempt) => attempt.status !== 'in_progress')
-          .map((attempt) => seedDate(attempt.seed))
-          .filter((date): date is string => Boolean(date))))
-        .catch(() => pick([]));
-    }
-    return () => { active = false; };
-  }, [token, loading]);
-
-  if (target) return <Navigate to={target} replace />;
-  return <main className="home-content"><p className="api-state" role="status">Picking a board…</p></main>;
+  if (date) return <Navigate to={`/random/${seedForDate(date)}`} replace />;
+  return (
+    <main className="home-content">
+      {error ? (
+        <section className="empty-state api-error-state" role="alert">
+          <p>{error}</p>
+          <button className="text-button" type="button" onClick={retry}>Try again</button>
+        </section>
+      ) : (
+        <p className="api-state" role="status">{loading ? 'Picking a board…' : 'No unfinished past boards are available.'}</p>
+      )}
+    </main>
+  );
 }
 
 function RandomGame({ seed, date, board }: {

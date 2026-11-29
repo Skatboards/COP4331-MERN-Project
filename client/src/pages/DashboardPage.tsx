@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { getMyAttempts } from '../api/users';
 import type { ArchiveStats, Attempt } from '../api/types';
 import { useAuth } from '../auth/useAuth';
-import { useBoardStats } from '../hooks/useBoardStats';
-import { useTodayBoard } from '../hooks/useTodayBoard';
+import { useRandomBoardPicker } from '../hooks/useRandomBoardPicker';
+import { useTodayBoardSummary } from '../hooks/useTodayBoardSummary';
 import BoardPreview from '../components/BoardPreview';
 import DifficultyBadge from '../components/DifficultyBadge';
 import Icon from '../components/Icon';
@@ -12,8 +12,7 @@ import ScoreCard from '../components/ScoreCard';
 import StatTile from '../components/StatTile';
 import WeekStrip from '../components/WeekStrip';
 import { attemptsByDate, daysFrom, firstPlayableDay, lastSevenDays, missedDays } from '../game/calendar.ts';
-import { boardDifficulty } from '../game/difficulty.ts';
-import { addDays, formatDate, randomPastDate, seedForDate, todayKey } from '../game/dates.ts';
+import { addDays, formatDate, seedForDate, todayKey } from '../game/dates.ts';
 import { solvedByLabel } from '../game/share.ts';
 
 const NUDGE_KEY = 'sweeple.dismissedNudge';
@@ -25,26 +24,32 @@ function readDismissed(): string | null {
 // Home for signed-in players
 export default function DashboardPage() {
   const { token, user } = useAuth();
-  const { today: todayBoard, error: boardError, retry: retryBoard } = useTodayBoard();
+  const {
+    today: todayBoard, error: boardError, retry: retryBoard, details, stats: boardStats,
+  } = useTodayBoardSummary();
+  const {
+    date: randomDate, error: randomError, loading: randomLoading, pickAnother, retry: retryRandom,
+  } = useRandomBoardPicker();
   const today = todayBoard?.date ?? todayKey();
-  const seed = todayBoard?.seed ?? null;
-  const details = useMemo(() => todayBoard ? boardDifficulty(todayBoard.board) : null, [todayBoard]);
-  const boardStats = useBoardStats(seed);
   const [data, setData] = useState<{ attempts: Attempt[]; stats: ArchiveStats } | null>(null);
   const [error, setError] = useState('');
-  const [randomDate, setRandomDate] = useState(() => randomPastDate());
+  const [statsReload, setStatsReload] = useState(0);
   const [dismissed, setDismissed] = useState(readDismissed);
 
   useEffect(() => {
     if (!token) return;
     let active = true;
     getMyAttempts(token, { from: lastSevenDays(today), to: today, limit: 20 })
-      .then((result) => { if (active) setData(result); })
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setError('');
+      })
       .catch((requestError: unknown) => {
         if (active) setError(requestError instanceof Error ? requestError.message : 'Could not load your stats.');
       });
     return () => { active = false; };
-  }, [token, today]);
+  }, [token, today, statsReload]);
 
   const week = useMemo(() => daysFrom(
     lastSevenDays(today), 7, attemptsByDate(data?.attempts ?? []), today, firstPlayableDay(user?.createdAt),
@@ -61,10 +66,17 @@ export default function DashboardPage() {
     try { sessionStorage.setItem(NUDGE_KEY, date); } catch { /* Only hides it for now */ }
   }
 
+  function retryStats() {
+    setData(null);
+    setError('');
+    setStatsReload((value) => value + 1);
+  }
+
   const streakLine = !stats ? '' : streak === 0
     ? playedToday ? 'Win tomorrow’s board to start a streak.' : 'Clear today’s board to start a streak.'
     : todayGame?.status === 'won' ? `${streak}-day streak. See you tomorrow!`
-      : `${streak}-day streak. Clear today’s board to make it ${streak + 1}.`;
+      : todayGame?.status === 'lost' ? `Your ${streak}-day streak ended today. Win tomorrow’s board to start again.`
+        : `${streak}-day streak. Clear today’s board to make it ${streak + 1}.`;
 
   return (
     <main className="dashboard">
@@ -81,8 +93,6 @@ export default function DashboardPage() {
           <StatTile label="Win rate" value={stats ? `${stats.winRate}%` : '–'} />
         </div>
       </section>
-      {error && <p className="auth-notice" role="alert">{error}</p>}
-
       <div className="dashboard-grid">
         <div className="dashboard-main">
           <section className="board-card today-card" aria-labelledby="today-title">
@@ -114,7 +124,12 @@ export default function DashboardPage() {
               <h2 id="week-title">This week</h2>
               <Link className="text-button" to="/archive">Full archive →</Link>
             </div>
-            {data ? <WeekStrip days={week} /> : <p className="api-state" role="status">Loading…</p>}
+            {data ? <WeekStrip days={week} /> : error ? (
+              <div className="api-error-state" role="alert">
+                <p>{error}</p>
+                <button className="text-button" type="button" onClick={retryStats}>Try again</button>
+              </div>
+            ) : <p className="api-state" role="status">Loading…</p>}
             {nudge && dismissed !== nudge.date && (
               <div className="nudge" role="note">
                 <p>Hey, you missed {nudge.date === addDays(today, -1) ? 'yesterday' : formatDate(nudge.date, 'weekdayLong').split(',')[0]}. Play it now to keep your archive complete.</p>
@@ -126,18 +141,24 @@ export default function DashboardPage() {
             )}
           </section>
 
-          {randomDate && (
-            <section className="scores-card random-card" aria-labelledby="random-title">
-              <div>
-                <h2 id="random-title">Want more? Play a random board</h2>
-                <p>Picked from the archive: {formatDate(randomDate)}. Solo, at your own pace.</p>
-              </div>
-              <div className="random-actions">
-                <button className="secondary-button icon-button" type="button" onClick={() => setRandomDate(randomPastDate([randomDate]))}><Icon name="shuffle" />Shuffle</button>
-                <Link className="primary-button" to={`/random/${seedForDate(randomDate)}`}>Play it</Link>
-              </div>
-            </section>
-          )}
+          <section className="scores-card random-card" aria-labelledby="random-title">
+            <div>
+              <h2 id="random-title">Want more? Play a random board</h2>
+              {randomError ? <p role="alert">{randomError}</p>
+                : randomDate ? <p>Picked from the archive: {formatDate(randomDate)}. Solo, at your own pace.</p>
+                  : <p className="api-state" role="status">{randomLoading ? 'Finding an unfinished board…' : 'No unfinished past boards are available.'}</p>}
+            </div>
+            <div className="random-actions">
+              {randomDate ? (
+                <>
+                  <button className="secondary-button icon-button" type="button" onClick={pickAnother}><Icon name="shuffle" />Shuffle</button>
+                  <Link className="primary-button" to={`/random/${seedForDate(randomDate)}`}>Play it</Link>
+                </>
+              ) : randomError ? (
+                <button className="text-button" type="button" onClick={retryRandom}>Try again</button>
+              ) : null}
+            </div>
+          </section>
         </div>
 
         <div className="dashboard-side">

@@ -1,13 +1,10 @@
-import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ScoreCard from '../components/ScoreCard';
 import BoardPreview from '../components/BoardPreview';
 import DifficultyBadge from '../components/DifficultyBadge';
 import Icon, { type IconName } from '../components/Icon';
-import { useBoardStats } from '../hooks/useBoardStats';
-import { useTodayBoard } from '../hooks/useTodayBoard';
+import { useTodayBoardSummary } from '../hooks/useTodayBoardSummary';
 import { useSignInPrompt } from '../auth/signInPrompt';
-import { boardDifficulty } from '../game/difficulty.ts';
 import { formatDate, todayKey } from '../game/dates.ts';
 import { solvedByLabel } from '../game/share.ts';
 
@@ -29,10 +26,7 @@ const perks: { icon: IconName; title: string; copy: string }[] = [
 export default function LandingPage() {
   const openSignIn = useSignInPrompt();
   const navigate = useNavigate();
-  const { today, error, retry } = useTodayBoard();
-  const details = useMemo(() => today ? boardDifficulty(today.board) : null, [today]);
-  const seed = today?.seed ?? null;
-  const stats = useBoardStats(seed);
+  const { today, error, retry, details, stats } = useTodayBoardSummary();
 
   return (
     <main className="landing-page">
