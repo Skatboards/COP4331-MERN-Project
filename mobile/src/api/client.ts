@@ -1,4 +1,4 @@
-const BASE_URL = 'Https://sweeple.natreese.dev/api';
+const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://sweeple.natreese.dev/api';
 const TIMEOUT_MS = 10000
 
 export type ApiErrorBody = {
