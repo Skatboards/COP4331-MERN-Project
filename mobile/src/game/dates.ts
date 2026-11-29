@@ -32,3 +32,22 @@ const FORMATS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
 export function formatDate(date: string, style: DateStyle): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { ...FORMATS[style], timeZone: 'UTC' });
 }
+
+// A random past day from launch to yesterday, skipping the dates in `played`
+// when it can. Returns null before there's any past day to pick.
+export function randomPastDate(played: string[] = []): string | null {
+  const yesterday = addDays(todayKey(), -1);
+  if (yesterday < LAUNCH_DATE) return null;
+
+  // Every day from launch to yesterday
+  const allDays: string[] = [];
+  for (let date = LAUNCH_DATE; date <= yesterday; date = addDays(date, 1)) {
+    allDays.push(date);
+  }
+
+  // Prefer days you haven't played; if you've played them all, any day will do
+  const skip = new Set(played);
+  const open = allDays.filter((date) => !skip.has(date));
+  const pool = open.length > 0 ? open : allDays;
+  return pool[Math.floor(Math.random() * pool.length)];
+}

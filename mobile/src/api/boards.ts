@@ -19,7 +19,14 @@ export function getBoardAttempts(seed: string, limit = 10) {
 export function submitAttempt(
   token: string,
   seed: string,
-  result: { clicks: number; status: 'won' | 'lost'; efficiency?: number; completionPercentage: number },
+  result: {
+    clicks: number;
+    status: 'won' | 'lost';
+    efficiency?: number;
+    completionPercentage: number;
+    // Which kind of game this was. The server treats a missing mode as 'daily'.
+    mode?: 'daily' | 'archive' | 'random';
+  },
 ) {
   return apiRequest<{ attempt: Attempt; board: Board }>(
     `/boards/${encodeURIComponent(seed)}/attempts`,

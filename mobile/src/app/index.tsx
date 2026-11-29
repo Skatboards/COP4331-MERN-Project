@@ -107,6 +107,7 @@ export default function LandingScreen() {
                     </View>
                 <View style = {styles.navRow}>
                     <Link href="/archive" style = {styles.navLink}>Archive</Link>
+                    <Link href="/random" style = {styles.navLink}>Random</Link>
                     <Link href="/settings" style = {styles.navLink}>Settings</Link>
                 </View>
                 {user ? null : (

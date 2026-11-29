@@ -1,6 +1,6 @@
 import { View, Text, Pressable, StyleSheet, ScrollView, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { colors } from '../constants/sweeple';
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { dailySeed, generateBoard, parClicks, efficiency } from '../game/minesweeper';
@@ -13,7 +13,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useAuth } from '../auth/AuthProvider';
 import { getGameProgress, saveGameProgress, submitAttempt } from '../api/boards';
 import Leaderboard from '../components/Leaderboard';
-
+import { LAUNCH_DATE, formatDate, seedDate, todayKey } from '../game/dates';
 
 const seed = dailySeed(new Date());
 const GAP = 1;
@@ -29,7 +29,15 @@ function clamp(value: number, min: number, max: number) {
 }
 
 export default function PlayScreen(){
-    const board = useMemo(() => generateBoard(seed), []);
+    // /play?seed=daily-2026-11-03 opens that past day as a random board.
+    // Anything else (no seed, today, the future, before launch) opens today's board.
+    const params = useLocalSearchParams<{ seed?: string }>();
+    const pastDate = seedDate(params.seed);
+    const isRandom = pastDate !== null && pastDate >= LAUNCH_DATE && pastDate < todayKey();
+    const seed = isRandom ? `daily-${pastDate}` : dailySeed(new Date());
+    const storageKey = `sweeple.game.${seed}`;
+
+    const board = useMemo(() => generateBoard(seed), [seed]);
     
     const { width } = useWindowDimensions();
     const room = width - 2 * SCREEN_PAD - FRAME_EDGE - BOARD_EDGE - (board.cols - 1) * GAP;
@@ -39,8 +47,9 @@ export default function PlayScreen(){
     const [game, setGame] = useState<GameState>(() => newGame(board, seed));
     const revealed = useMemo(()=> new Set(game.revealed), [game.revealed]);
     const flags = useMemo(()=> new Set(game.flags), [game.flags]);
-    const date = new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
-    const [flagMode, setFlagMode] = useState(false);
+    const date = isRandom
+        ? formatDate(pastDate, 'weekdayLong')
+        : new Date().toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});    const [flagMode, setFlagMode] = useState(false);
     const minesLeft = board.mineCount - game.flags.length;
     const finished = game.status !== 'playing';
     const won = game.status === 'won';
@@ -178,6 +187,7 @@ export default function PlayScreen(){
                 status: next.status,
                 efficiency: next.status === 'won' ? efficiency(parClicks(board), next.clicks) : 0,
                 completionPercentage: percentCleared(next),
+                mode: isRandom ? 'random' : 'daily',
             })
             .then(()=> setRecorded((count)=> count+1))
             .catch(()=>{});
@@ -221,8 +231,7 @@ export default function PlayScreen(){
                 </Pressable>
 
                 <View style={styles.topline}>
-                    <Text style = {styles.title}>Today's board</Text>
-                    <Text style= {styles.date}>{date}</Text>
+                    <Text style = {styles.title}>{isRandom ? 'Random board' : "Today's board"}</Text>
                 </View>
 
                 <View style={styles.frame}>
@@ -277,8 +286,21 @@ export default function PlayScreen(){
                         {flagMode ? '⚑ Tapping places flags' : 'Tapping reveals tiles'}
                     </Text>
                 </Pressable> )}
-                <Leaderboard seed={seed} title="Today's leaderboard" reloadKey={recorded} />
-                {__DEV__ ?(
+                {isRandom ? (
+                    <View style={styles.randomBox}>
+                        <Text style={styles.randomNote}>
+                            Random boards are past days. They count on that day's leaderboard, but not toward your streak.
+                        </Text>
+                        <Pressable style={styles.randomButton} onPress={() => router.replace('/random')}>
+                            <Text style={styles.randomButtonText}>Another random board →</Text>
+                        </Pressable>
+                    </View>
+                ) : null}
+                <Leaderboard
+                    seed={seed}
+                    title={isRandom ? `Leaderboard for ${formatDate(pastDate, 'short')}` : "Today's leaderboard"}
+                    reloadKey={recorded}
+                />                {__DEV__ ?(
                     <Pressable onPress={resetForTesting}>
                         <Text style={styles.devReset}> Reset (testing only)</Text>
                     </Pressable>
@@ -357,4 +379,16 @@ const styles = StyleSheet.create({
     center: {alignItems: 'center', justifyContent: 'center'},
     devReset: {textAlign: 'center', marginTop: 20, fontSize: 13, color: colors.muted},
     viewport: { overflow: 'hidden'},
+    randomBox: { marginTop: 16, gap: 10 },
+    randomNote: { fontSize: 12, lineHeight: 18, color: colors.muted },
+    randomButton: {
+        height: 50,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.surface,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    randomButtonText: { fontSize: 15, fontWeight: '700', color: colors.text },
 });
