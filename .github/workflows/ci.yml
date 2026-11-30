@@ -98,7 +98,7 @@ jobs:
 
       - name: Lint mobile
         working-directory: mobile
-        run: npx expo lint --no-cache
+        run: npx expo lint --no-cache --max-warnings 0
 
       - name: Type-check mobile
         working-directory: mobile
