@@ -1,5 +1,6 @@
 import { apiRequest } from './client';
 import type { CurrentUser, LinkedProvider } from './types';
+import { readLoginResponse, readRegistrationResponse } from './contracts';
 
 export type LoginResponse = { token: string; user: CurrentUser };
 export type RegistrationInput = {
@@ -16,17 +17,17 @@ export function getProviders() {
 }
 
 export function login(loginName: string, password: string) {
-  return apiRequest<LoginResponse>('/auth/login', {
+  return apiRequest<unknown>('/auth/login', {
     method: 'POST',
     body: { login: loginName, password },
-  });
+  }).then(readLoginResponse);
 }
 
 export function register(input: RegistrationInput) {
-  return apiRequest<{ message: string; user: CurrentUser }>('/auth/register', {
+  return apiRequest<unknown>('/auth/register', {
     method: 'POST',
     body: input,
-  });
+  }).then(readRegistrationResponse);
 }
 
 export function resendVerification(email: string) {

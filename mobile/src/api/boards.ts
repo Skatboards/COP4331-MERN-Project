@@ -1,16 +1,14 @@
 import { apiRequest } from './client';
 import type { Board as GameBoard } from '../game/minesweeper';
 import type {
-  Attempt,
   Board,
   BoardAttempt,
   BoardLayout,
   FinishedGame,
-  PlayedGame,
 } from './types';
 import type { GameState } from '../game/state';
 import { getRuntimeConfig } from './config';
-import { readBoardLayout } from './contracts';
+import { readAttemptSubmissionResponse, readBoardLayout, readProgressResponse } from './contracts';
 
 export function getBoards(limit = 10) {
   return apiRequest<{ boards: Board[] }>(`/boards?limit=${limit}`);
@@ -31,22 +29,22 @@ export function submitAttempt(
   seed: string,
   result: FinishedGame,
 ) {
-  return apiRequest<{ attempt: Attempt; board: Board }>(
+  return apiRequest<unknown>(
     `/boards/${encodeURIComponent(seed)}/attempts`,
     { method: 'POST', body: result, token },
-  );
+  ).then(readAttemptSubmissionResponse);
 }
 
 export function getGameProgress(token: string, seed: string) {
-  return apiRequest<{ game: GameState | null; played: PlayedGame | null }>(
+  return apiRequest<unknown>(
     `/boards/${encodeURIComponent(seed)}/progress`, { token },
-  );
+  ).then(readProgressResponse);
 }
 
 export type LoadedBoard = { seed: string; date: string; board: GameBoard };
 export type TodayBoard = LoadedBoard & { launchDate: string; boardTimezone: string };
 
-function toLoadedBoard(layout: BoardLayout): LoadedBoard {
+export function toLoadedBoard(layout: BoardLayout): LoadedBoard {
   const cellCount = layout.rows * layout.cols;
   const isMine = new Array<boolean>(cellCount).fill(false);
   for (const cell of layout.mines) {

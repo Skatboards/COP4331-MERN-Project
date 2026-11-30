@@ -32,7 +32,9 @@ npm run doctor
 npm run export:web
 ```
 
-`npm run validate` runs lint, type checking, and the Node test harness together. The test harness currently reports zero tests until mobile tests are added; it will automatically discover Node-compatible test files later.
+`npm run validate` runs lint, type checking, and the Node test harness together. Tests under `mobile/tests/` cover date and archive behavior, board conversion and game state, elapsed timing, API errors, all public build environments, runtime-configuration caching, and representative backend response contracts. Compose mounts `backend/openapi.yaml` read-only so the same Docker test command also detects removed or renamed endpoints and response fields used by mobile.
+
+The GitHub Actions check named **Mobile quality and contracts** repeats `npm ci`, lint, type checking, tests, Expo Doctor, and a web export for every pull request to `main`. Add that check (or the downstream **Docker Compose** check, which depends on it) to the repository's `main` branch protection rules so a failing mobile check blocks merging. GitHub branch protection is account-level configuration and is not stored in this checkout.
 
 These container commands are the project's reproducible validation source of truth. A host editor may still provide its own TypeScript or ESLint integration, but host extensions do not execute inside this Docker Desktop container.
 

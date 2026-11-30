@@ -44,13 +44,13 @@ import { getMyAttempts } from '../api/users';
 import { buildShareText, shareUrl } from '../game/share';
 import { usePreferences } from '../preferences/PreferencesProvider';
 import { REVEAL_SOUND } from '../game/revealSound';
+import { captureElapsed, elapsedAt } from '../game/timing';
 
 const GAP = 1;
 const SCREEN_PAD = 12;
 const FRAME_EDGE = 2 * (8 + 1);
 const BOARD_EDGE = 2 * (4 + 1);
 const MAX_ZOOM = 3;
-const MAX_TIME_MS = 24 * 60 * 60 * 1000;
 
 function clamp(value: number, min: number, max: number) {
   'worklet';
@@ -183,19 +183,14 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   }
 
   function elapsedNow() {
-    const saved = game.elapsedMs ?? 0;
-    return Math.min(MAX_TIME_MS, saved + (runStart.current === null ? 0 : Date.now() - runStart.current));
+    return elapsedAt(game.elapsedMs, runStart.current, Date.now());
   }
 
   function withElapsed(next: GameState) {
     const at = Date.now();
-    const elapsed = Math.min(
-      MAX_TIME_MS,
-      (next.elapsedMs ?? 0) + (game.clicks > 0 && runStart.current !== null ? at - runStart.current : 0),
-    );
-    const timed = next.clicks > 0 ? { ...next, elapsedMs: Math.round(elapsed) } : next;
-    runStart.current = timed.status === 'playing' && timed.clicks > 0 ? at : null;
-    return timed;
+    const timed = captureElapsed(game, next, runStart.current, at);
+    runStart.current = timed.runStartedAt;
+    return timed.game;
   }
 
   function finishedPayload(value: GameState): FinishedGame {
@@ -340,7 +335,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
       const current = gameRef.current;
       if (nextState !== 'active') {
         if (runStart.current === null) return;
-        const elapsedMs = Math.min(MAX_TIME_MS, (current.elapsedMs ?? 0) + Date.now() - runStart.current);
+        const elapsedMs = elapsedAt(current.elapsedMs, runStart.current, Date.now());
         runStart.current = null;
         setGame({ ...current, elapsedMs: Math.round(elapsedMs) });
       } else if (current.status === 'playing' && current.clicks > 0 && runStart.current === null) {
