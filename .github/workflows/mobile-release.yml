@@ -1,0 +1,104 @@
+name: Mobile Development Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Development-build platform
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-development-build
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate mobile development candidate
+    runs-on: ubuntu-24.04
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_API_URL: https://api.example.invalid/api
+      EXPO_PUBLIC_ENVIRONMENT: development
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Lint
+        working-directory: mobile
+        run: npx expo lint --no-cache
+
+      - name: Type-check
+        working-directory: mobile
+        run: npx tsc --noEmit
+
+      - name: Run unit and contract tests
+        working-directory: mobile
+        run: npm test
+
+      - name: Check Expo dependencies and configuration
+        working-directory: mobile
+        run: npm run doctor
+
+      - name: Export bundle
+        working-directory: mobile
+        run: npm run export:web
+
+  build:
+    name: Internal development build
+    needs: validate
+    runs-on: ubuntu-24.04
+    environment: production
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_TOKEN: ${{ secrets.EAS_TOKEN }}
+      EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
+      EXPO_OWNER: ${{ vars.EXPO_OWNER }}
+      TARGET_PLATFORM: ${{ inputs.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Validate Expo development configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN" || { echo 'The production GitHub environment is missing the EAS_TOKEN secret.' >&2; exit 1; }
+          [[ "$EXPO_PROJECT_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || {
+            echo 'The production GitHub environment is missing a valid EXPO_PROJECT_ID variable.' >&2
+            exit 1
+          }
+
+      - name: Trigger development build
+        working-directory: mobile
+        run: npx eas-cli@latest build --profile development --platform "$TARGET_PLATFORM" --non-interactive --no-wait

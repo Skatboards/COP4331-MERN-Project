@@ -1,0 +1,15 @@
+{
+  "$schema": "https://expo.dev/eas-json/schema.json",
+  "cli": {
+    "version": ">= 16.0.0",
+    "requireCommit": true
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "environment": "development"
+    }
+  }
+}

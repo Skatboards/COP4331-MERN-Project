@@ -5,6 +5,8 @@ type PublicEnvironment = 'development' | 'preview' | 'production';
 const environments: PublicEnvironment[] = ['development', 'preview', 'production'];
 const environment = process.env.EXPO_PUBLIC_ENVIRONMENT as PublicEnvironment | undefined;
 const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+const projectId = process.env.EXPO_PROJECT_ID?.trim();
+const owner = process.env.EXPO_OWNER?.trim();
 
 if (!environment || !environments.includes(environment)) {
   throw new Error(
@@ -24,6 +26,12 @@ try {
   throw new Error(
     'Invalid mobile configuration: EXPO_PUBLIC_API_URL must be an absolute HTTP or HTTPS URL without credentials, a query, or a fragment.',
   );
+}
+if (projectId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) {
+  throw new Error('Invalid mobile configuration: EXPO_PROJECT_ID must be an Expo project UUID.');
+}
+if (owner && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(owner)) {
+  throw new Error('Invalid mobile configuration: EXPO_OWNER contains unsupported characters.');
 }
 
 type NativeIdentity = Pick<ExpoConfig, 'name' | 'scheme'> & {
@@ -53,10 +61,17 @@ const identities: Record<PublicEnvironment, NativeIdentity> = {
 };
 
 const identity = identities[environment];
+const easProjectConfig: Partial<ExpoConfig> = projectId ? {
+  extra: {
+    eas: { projectId },
+  },
+} : {};
 
 const config: ExpoConfig = {
   name: identity.name,
   slug: 'mobile',
+  ...(owner ? { owner } : {}),
+  ...easProjectConfig,
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',

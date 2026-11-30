@@ -84,7 +84,7 @@ Expo Router screens are under `src/app/`. The project follows the Expo SDK 58 de
 
 ## Configuration environments
 
-`src/config/public.ts` validates public configuration before the first API request. `EXPO_PUBLIC_API_URL` must be an absolute HTTP or HTTPS URL without credentials, a query, or a fragment. `EXPO_PUBLIC_ENVIRONMENT` must be `development`, `preview`, or `production`. There is deliberately no production fallback: a missing or malformed value stops startup instead of silently contacting production.
+`src/config/public.ts` validates public configuration before the first API request. `EXPO_PUBLIC_API_URL` must be an absolute HTTP or HTTPS URL without credentials, a query, or a fragment. `EXPO_PUBLIC_ENVIRONMENT` must be `development`, `preview`, or `production`. There is deliberately no production fallback: a missing or malformed value stops startup instead of silently contacting production. The source retains preview and production variants for future use, but the current EAS setup builds only the development variant.
 
 The selected environment also controls the native identity in `app.config.ts`:
 
@@ -94,9 +94,9 @@ The selected environment also controls the native identity in `app.config.ts`:
 | `preview` | Sweeple Preview | `com.example.sweeple.preview` | `com.example.sweeple.preview` | `mobile-preview` |
 | `production` | Sweeple | `com.example.sweeple` | `com.example.sweeple` | `mobile` |
 
-The `com.example.sweeple` identifiers are temporary placeholders and are not intended to imply ownership by a developer or organization. Replace all three variants with identifiers controlled by the publishing organization before registering the app with Apple or Google, creating distribution builds, or publishing to a store. Store identifiers should be treated as permanent once an app is distributed.
+The `com.example.sweeple` identifiers are temporary placeholders and are not intended to imply ownership by a developer or organization. They are sufficient for the current internal development build. Replace the applicable variants with identifiers controlled by the publishing organization before registering the app with Apple or Google or creating store-distribution builds. Store identifiers should be treated as permanent once an app is distributed.
 
-Keep the production API URL stable and use a separate preview backend. The intended EAS environment values are:
+The supported public configuration variants are:
 
 | Expo environment | `EXPO_PUBLIC_ENVIRONMENT` | `EXPO_PUBLIC_API_URL` |
 | --- | --- | --- |
@@ -104,25 +104,67 @@ Keep the production API URL stable and use a separate preview backend. The inten
 | `preview` | `preview` | Stable preview API URL |
 | `production` | `production` | Stable production API URL |
 
-After the Expo project is initialized, create these non-secret variables in the matching EAS environments. Pull one environment into a gitignored local file from the `mobile` directory with:
+Only the `development` row needs to be created as an EAS environment now; preview and production are deferred with their distribution profiles. Pull the development environment into a gitignored local file from the `mobile` directory with:
 
 ```sh
 npx eas-cli@latest env:pull --environment development --path .env.local
 ```
 
-Machine-specific `.env`, `.env.*`, and `.env*.local` files are ignored by the repository; only `.env.example` is committed. Verify the resolved native/public configuration for each environment before building:
+Machine-specific `.env`, `.env.*`, and `.env*.local` files are ignored by the repository; only `.env.example` is committed. Verify the resolved development configuration before building:
 
 ```sh
-EXPO_PUBLIC_API_URL=https://preview-api.example.com/api \
-EXPO_PUBLIC_ENVIRONMENT=preview \
+EXPO_PUBLIC_API_URL=https://development-api.example.com/api \
+EXPO_PUBLIC_ENVIRONMENT=development \
 npx expo config --type public
 ```
 
-Every value available to application code, `app.config.ts`, or an Expo Update is public. Backend credentials (`JWT_SECRET`, database, SMTP, OAuth, SSH, and deployment credentials), `EAS_TOKEN`, and signing credentials belong only in backend, CI, or EAS secret storage. Do not put them in `EXPO_PUBLIC_*`, Expo config `extra`, or application source.
+Every value available to application code or `app.config.ts` is public. Backend credentials (`JWT_SECRET`, database, SMTP, OAuth, SSH, and deployment credentials), `EAS_TOKEN`, and signing credentials belong only in backend, CI, or EAS secret storage. Do not put them in `EXPO_PUBLIC_*`, Expo config `extra`, or application source.
 
-The backend remains authoritative for the current board through `/boards/today`. The narrow public `/api/config` response supplies `launchDate` and `boardTimezone`; it must never contain secrets. Expo Updates may change compatible JavaScript, assets, and public values, but native dependencies, permissions, schemes, plugins, identifiers, and Expo SDK changes require a new binary with a compatible runtime policy.
+The backend remains authoritative for the current board through `/boards/today`. The narrow public `/api/config` response supplies `launchDate` and `boardTimezone`; it must never contain secrets. Expo Update delivery is not configured in the current development-only scope. Native dependencies, permissions, schemes, plugins, identifiers, and Expo SDK changes require a new development build.
 
 The mobile app stores the last validated `/api/config` response in AsyncStorage for 24 hours. After that TTL it sends the stored ETag in `If-None-Match`; a `304 Not Modified` refreshes the cache timestamp without downloading the configuration again. A validated stale value is used when the device is offline, while malformed server responses are rejected and never replace the cache. Code that must check immediately can call `refreshRuntimeConfig()` from `src/api/config.ts`.
+
+## EAS development build setup
+
+The repository defines one `development` profile in `eas.json`. It produces an internally distributed Expo development client using the EAS `development` environment and remote signing credentials. Preview builds, production builds, store submission, and Expo Update channels are intentionally outside the current scope.
+
+Project creation and signing are account-bound setup tasks and are deliberately not automated by source control. An Expo project owner should complete the following once from `mobile/`:
+
+1. Supply valid development values through `.env.local`, sign in, and create or link the Expo project:
+
+   ```sh
+   npx eas-cli@latest login
+   npx eas-cli@latest init
+   ```
+
+2. Record the resulting UUID as `EXPO_PROJECT_ID` in the EAS `development` environment. Set `EXPO_OWNER` there only when the project owner must be explicit. These identifiers are public metadata, not credentials.
+3. Add `EXPO_PUBLIC_ENVIRONMENT=development` and the development `EXPO_PUBLIC_API_URL` to the EAS `development` environment.
+4. Run the first development build interactively for each target platform so EAS can create or select remote signing credentials:
+
+   ```sh
+   npx eas-cli@latest build --profile development --platform android
+   npx eas-cli@latest build --profile development --platform ios
+   ```
+
+The repository never stores an Expo password, account session, or signing key. EAS manages the remote signing credentials used by this profile.
+
+## Mobile development build workflow
+
+`Mobile Development Build` is a manually dispatched GitHub Actions workflow independent of the backend Docker deployment. It installs dependencies and requires lint, type checking, unit and backend-contract tests, Expo Doctor, and a web bundle export to pass before it requests an internal development build.
+
+Store the mobile build credentials and project metadata in the protected GitHub environment `production`:
+
+| Name | Storage | Required |
+| --- | --- | --- |
+| `EAS_TOKEN` | Environment secret | Yes |
+| `EXPO_PROJECT_ID` | Environment variable | Yes |
+| `EXPO_OWNER` | Environment variable | Only when ownership must be explicit |
+
+The GitHub `production` environment protects access to these CI values; it does not change the EAS build profile or API environment, which remain `development`. `EAS_TOKEN` is mapped to the `EXPO_TOKEN` name expected by EAS CLI only inside the build job. Do not place it in `EXPO_PUBLIC_*`, Expo config `extra`, or application source. The selected `development` build profile obtains the API URL and public environment from the EAS `development` environment.
+
+After the first interactive build and GitHub environment setup, manually dispatch the workflow and choose Android, iOS, or both. Install the resulting development build on a physical device and verify startup, sign-in and account creation, OAuth return handling, today's board, archive/random play, progress restoration, and the development API origin.
+
+Adding preview or production distribution, store submission, or over-the-air update channels is deferred until the application owner is ready to define a release process. See Expo's documentation for [EAS build profiles](https://docs.expo.dev/build/eas-json/), [environments](https://docs.expo.dev/eas/environment-variables/), and [CI authentication](https://docs.expo.dev/build/building-on-ci/).
 
 ## Cleanup
 
