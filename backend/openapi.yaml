@@ -16,6 +16,7 @@ servers:
     description: Local backend directly
 tags:
   - name: Health
+  - name: Config
   - name: Auth
   - name: Users
   - name: Boards
@@ -78,6 +79,28 @@ paths:
                 type: object
                 properties:
                   message: { type: string, example: Hello World }
+
+  /api/config:
+    get:
+      tags: [Config]
+      summary: Public runtime configuration
+      description: Returns the backend's public board-policy values. This endpoint never returns secrets.
+      responses:
+        '200':
+          description: Public runtime configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [launchDate, boardTimezone]
+                properties:
+                  launchDate:
+                    type: string
+                    format: date
+                    example: '2026-10-15'
+                  boardTimezone:
+                    type: string
+                    example: America/New_York
 
   /api/auth/register:
     post:

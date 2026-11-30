@@ -85,6 +85,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/auth', require('./routes/oauth'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/boards', require('./routes/boards'));
+app.use('/api/config', require('./routes/config'));
 app.use('/api/admin', require('./routes/admin'));
 
 // Unknown /api routes get a JSON 404 instead of Express's HTML page

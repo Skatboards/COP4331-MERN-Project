@@ -18,9 +18,9 @@ export default function RandomScreen() {
     if (loading) return;
     let active = true;
 
-    function open(played: string[], today: string) {
+    function open(played: string[], today: string, availableFrom: string) {
       if (!active) return;
-      const date = randomPastDate(played, today);
+      const date = randomPastDate(availableFrom, played, today);
       // No past days yet (launch day): fall back to today's board
       router.replace(date
         ? { pathname: '/play', params: { seed: `daily-${date}`, mode: 'random' } }
@@ -38,6 +38,7 @@ export default function RandomScreen() {
           .map((attempt) => seedDate(attempt.seed))
           .filter((date): date is string => date !== null),
         today.date,
+        today.launchDate,
       ))
       .catch((requestError: unknown) => {
         if (!active) return;

@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { getMyAttempts } from '../api/users';
 import { ApiError } from '../api/client';
 import type { ArchiveStats, Attempt } from '../api/types';
-import { formatDate, todayKey, addDays } from '../game/dates';
+import { formatDate, addDays } from '../game/dates';
 import { lastSevenDays } from '../game/week';
 import StatTile from './StatTile';
 import { getBoard } from '../api/boards';
@@ -23,7 +23,7 @@ import { useTodayBoard } from '../hooks/useTodayBoard';
 export default function Dashboard() {
   const { token, user, logout } = useAuth();
   const { today: loadedToday, error: boardError, retry: retryBoard } = useTodayBoard();
-  const today = loadedToday?.date ?? todayKey();
+  const today = loadedToday?.date;
   const seed = loadedToday?.seed ?? null;
   const details = useMemo(() => loadedToday ? boardDifficulty(loadedToday.board) : null, [loadedToday]);
   const [data, setData] = useState<{ attempts: Attempt[]; stats: ArchiveStats } | null>(null);
@@ -69,24 +69,26 @@ useEffect(() => {
 }, [seed]);
 
   const week = useMemo(
-    () => lastSevenDays(data?.attempts ?? [], today, user?.createdAt),
-    [data, today, user?.createdAt],
+    () => loadedToday
+      ? lastSevenDays(data?.attempts ?? [], loadedToday.date, loadedToday.launchDate, user?.createdAt)
+      : [],
+    [data, loadedToday, user?.createdAt],
   );
   const todayGame = week[week.length - 1];
-  const playedToday = todayGame.status === 'won' || todayGame.status === 'lost';
+  const playedToday = todayGame?.status === 'won' || todayGame?.status === 'lost';
 
   // The most recent day you missed this week, if any
   const nudge = data ? week.filter((day) => day.status === 'missed').pop() : undefined;
   const stats = data?.stats;
   const streak = stats?.currentStreak;
   // Empty until the server sends streaks
-  const streakLine = streak === undefined ? ''
+  const streakLine = streak === undefined || !todayGame ? ''
     : streak === 0
       ? playedToday ? 'Win tomorrow’s board to start a streak.' : 'Clear today’s board to start a streak.'
       : todayGame.status === 'won' ? `${streak}-day streak. See you tomorrow!`
         : `${streak}-day streak. Clear today’s board to make it ${streak + 1}.`;
   const playLabel = playedToday ? 'See your board'
-  : todayGame.status === 'progress' ? 'Resume today’s puzzle'
+  : todayGame?.status === 'progress' ? 'Resume today’s puzzle'
     : 'Play today’s puzzle';
   return (
     <SafeAreaView style={styles.screen}>
@@ -103,7 +105,9 @@ useEffect(() => {
         </View>
 
         {/* Welcome, streak and highlights */}
-        <Text style={styles.eyebrow}>{formatDate(today, 'weekdayLong').toUpperCase()}</Text>
+        <Text style={styles.eyebrow}>
+          {today ? formatDate(today, 'weekdayLong').toUpperCase() : 'TODAY'}
+        </Text>
         <Text style={styles.welcome}>Welcome back, {user?.firstName || user?.username}</Text>
         {streakLine ? (
           <View style={styles.streakRow}>
@@ -146,7 +150,7 @@ useEffect(() => {
             <Text style={styles.solvedByCount}>{solvedBy === null ? '–' : solvedBy.toLocaleString('en-US')}</Text>
             {' '}{solvedBy === 1 ? 'player' : 'players'} today.
         </Text>
-        {playedToday && todayGame.attempt ? (
+        {playedToday && todayGame?.attempt ? (
             <Text style={styles.todayResult}>
             {todayGame.status === 'won'
                 ? `You won in ${todayGame.attempt.clicks} clicks · ${todayGame.attempt.efficiency}% efficiency`
@@ -169,7 +173,7 @@ useEffect(() => {
             {nudge && dismissed !== nudge.date ? (
                 <View style={styles.nudge}>
                 <Text style={styles.nudgeText}>
-                    Hey, you missed {nudge.date === addDays(today, -1) ? 'yesterday' : formatDate(nudge.date, 'weekdayLong').split(',')[0]}.
+                    Hey, you missed {today && nudge.date === addDays(today, -1) ? 'yesterday' : formatDate(nudge.date, 'weekdayLong').split(',')[0]}.
                     Catch up from the archive to keep it complete.
                 </Text>
                 <View style={styles.nudgeActions}>

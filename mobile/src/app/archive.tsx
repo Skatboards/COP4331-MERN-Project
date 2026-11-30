@@ -8,7 +8,7 @@ import { ApiError } from '../api/client';
 import type { ArchiveStats, Attempt } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { colors } from '../constants/sweeple';
-import { LAUNCH_DATE, formatDate, todayKey } from '../game/dates';
+import { formatDate } from '../game/dates';
 import { firstPlayableDay } from '../game/week';
 import { attemptsByDate, daysFrom, missedDays, monthRange, shiftMonth } from '../game/calendar';
 import ArchiveCalendar, { openBoard, type CalendarFilter } from '../components/ArchiveCalendar';
@@ -34,26 +34,27 @@ function monthTitle(month: string) {
 export default function ArchiveScreen() {
   const { token, user, logout } = useAuth();
   const { today: loadedToday, error: todayError, retry: retryToday } = useTodayBoard();
-  const today = loadedToday?.date ?? todayKey();
+  const today = loadedToday?.date ?? '';
   const thisMonth = today.slice(0, 7);
-  const launchMonth = LAUNCH_DATE.slice(0, 7);
+  const launchMonth = loadedToday?.launchDate.slice(0, 7) ?? '';
 
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState('');
   const [filter, setFilter] = useState<CalendarFilter>('all');
   const [data, setData] = useState<{ attempts: Attempt[]; stats: ArchiveStats } | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const range = monthRange(month);
+  const activeMonth = month || thisMonth || '1970-01';
+  const range = monthRange(activeMonth);
 
   useEffect(() => {
-    if (loadedToday) setMonth(loadedToday.date.slice(0, 7));
+    if (loadedToday) setMonth((current) => current || loadedToday.date.slice(0, 7));
   }, [loadedToday]);
 
   // Load your games every time this screen comes into view, so a board you
   // just played from here shows up when you come back
   useFocusEffect(
     useCallback(() => {
-      if (!token) return;
+      if (!token || !loadedToday) return;
       let active = true;
       setData(null);
       getMyAttempts(token, { limit: 100, from: range.first, to: range.last })
@@ -73,14 +74,20 @@ export default function ArchiveScreen() {
       return () => {
         active = false;
       };
-    }, [token, range.first, range.last, reload]),
+    }, [token, loadedToday, range.first, range.last, reload]),
   );
 
   const days = useMemo(
-    () => data
-      ? daysFrom(range.first, range.length, attemptsByDate(data.attempts), today, firstPlayableDay(user?.createdAt))
+    () => data && loadedToday
+      ? daysFrom(
+        range.first,
+        range.length,
+        attemptsByDate(data.attempts),
+        today,
+        firstPlayableDay(loadedToday.launchDate, user?.createdAt),
+      )
       : [],
-    [data, range.first, range.length, today, user?.createdAt],
+    [data, loadedToday, range.first, range.length, today, user?.createdAt],
   );
   const missed = missedDays(days);
   const monthStats = useMemo(() => {
@@ -122,12 +129,23 @@ export default function ArchiveScreen() {
             <Text style={styles.muted}>Sign in to see your calendar, catch up on missed days and replay past boards.</Text>
             <Link href="/sign-in" style={styles.linkStrong}>Sign in</Link>
           </View>
+        ) : !loadedToday ? (
+          <View style={styles.signInCard}>
+            <Text style={todayError ? styles.errorText : styles.muted}>
+              {todayError || 'Loading the board calendar…'}
+            </Text>
+            {todayError ? (
+              <Pressable onPress={retryToday} hitSlop={8}>
+                <Text style={styles.linkStrong}>Try again</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : (
           <>
             {missed.length > 0 ? (
               <View style={styles.missedBanner}>
                 <Text style={styles.missedTitle}>
-                  Hey, you missed {missed.length} {missed.length === 1 ? 'day' : 'days'} in {monthTitle(month).split(' ')[0]}
+                  Hey, you missed {missed.length} {missed.length === 1 ? 'day' : 'days'} in {monthTitle(activeMonth).split(' ')[0]}
                 </Text>
                 <Text style={styles.missedCopy}>
                   They’re still here. Catch up whenever you like (catch-ups don’t count toward your streak).
@@ -156,19 +174,19 @@ export default function ArchiveScreen() {
             <View style={styles.card}>
               <View style={styles.monthNav}>
                 <Pressable
-                  onPress={() => setMonth(shiftMonth(month, -1))}
-                  disabled={month <= launchMonth}
+                  onPress={() => setMonth(shiftMonth(activeMonth, -1))}
+                  disabled={activeMonth <= launchMonth}
                   hitSlop={8}
-                  style={month <= launchMonth ? styles.navOff : null}
+                  style={activeMonth <= launchMonth ? styles.navOff : null}
                 >
                   <Ionicons name="chevron-back" size={20} color={colors.text} />
                 </Pressable>
-                <Text style={styles.monthTitle}>{monthTitle(month)}</Text>
+                <Text style={styles.monthTitle}>{monthTitle(activeMonth)}</Text>
                 <Pressable
-                  onPress={() => setMonth(shiftMonth(month, 1))}
-                  disabled={month >= thisMonth}
+                  onPress={() => setMonth(shiftMonth(activeMonth, 1))}
+                  disabled={activeMonth >= thisMonth}
                   hitSlop={8}
-                  style={month >= thisMonth ? styles.navOff : null}
+                  style={activeMonth >= thisMonth ? styles.navOff : null}
                 >
                   <Ionicons name="chevron-forward" size={20} color={colors.text} />
                 </Pressable>

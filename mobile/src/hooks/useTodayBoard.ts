@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getTodayBoard, type LoadedBoard } from '../api/boards';
+import { getTodayBoard, type TodayBoard } from '../api/boards';
 
 export function useTodayBoard() {
-  const [today, setToday] = useState<LoadedBoard | null>(null);
+  const [today, setToday] = useState<TodayBoard | null>(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
 

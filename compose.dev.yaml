@@ -10,6 +10,7 @@ services:
       # Public value embedded in the Expo bundle. For a physical device,
       # override this with a LAN-reachable or tunneled backend URL.
       EXPO_PUBLIC_API_URL: ${MOBILE_API_URL:-http://localhost:3000/api}
+      EXPO_PUBLIC_ENVIRONMENT: ${MOBILE_ENVIRONMENT:-development}
       EXPO_NO_TELEMETRY: "1"
       CHOKIDAR_USEPOLLING: "true"
     ports:

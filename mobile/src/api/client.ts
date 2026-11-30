@@ -1,4 +1,5 @@
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://sweeple.natreese.dev/api';
+import { publicConfig } from '../config/public';
+
 const TIMEOUT_MS = 10000
 
 export type ApiErrorBody = {
@@ -32,7 +33,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const timer = setTimeout(()=> controller.abort(), TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, {
+    response = await fetch(`${publicConfig.apiUrl}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),

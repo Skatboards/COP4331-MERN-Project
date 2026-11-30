@@ -1,15 +1,4 @@
-// The first daily board, same as the website. Days before it can't be played.
-export const LAUNCH_DATE = '2026-10-15';
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-// Today on the phone's clock, as "2026-11-28"
-export function todayKey(now = new Date()): string {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
 
 // "2026-11-28" from "daily-2026-11-28", or null for any other seed
 export function seedDate(seed: string | null | undefined): string | null {
@@ -36,13 +25,13 @@ export function formatDate(date: string, style: DateStyle): string {
 
 // A random past day from launch to yesterday, skipping the dates in `played`
 // when it can. Returns null before there's any past day to pick.
-export function randomPastDate(played: string[] = [], today = todayKey()): string | null {
+export function randomPastDate(availableFrom: string, played: string[], today: string): string | null {
   const yesterday = addDays(today, -1);
-  if (yesterday < LAUNCH_DATE) return null;
+  if (yesterday < availableFrom) return null;
 
   // Every day from launch to yesterday
   const allDays: string[] = [];
-  for (let date = LAUNCH_DATE; date <= yesterday; date = addDays(date, 1)) {
+  for (let date = availableFrom; date <= yesterday; date = addDays(date, 1)) {
     allDays.push(date);
   }
 

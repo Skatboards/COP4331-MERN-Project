@@ -46,7 +46,7 @@ npm run web
 
 Then open [http://localhost:8081](http://localhost:8081) from the host browser. Docker publishes container port `8081` through `MOBILE_METRO_PORT`; if that variable is changed, use the selected host port instead.
 
-The default `MOBILE_API_URL=http://localhost:3000/api` works for host-browser testing because the JavaScript executes in the browser on the host. The value is public and is embedded in the Expo bundle; never put a secret in it or in another `EXPO_PUBLIC_*` variable.
+The default `MOBILE_API_URL=http://localhost:3000/api` and `MOBILE_ENVIRONMENT=development` values work for host-browser testing because the JavaScript executes in the browser on the host. Compose maps them to `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_ENVIRONMENT`. Both values are public and embedded in the Expo bundle; never put a secret in either variable or any other `EXPO_PUBLIC_*` variable.
 
 ## Physical-device testing
 
@@ -71,7 +71,7 @@ Do not set `MOBILE_API_URL` to the Compose hostname `backend`: only other contai
 
 ## Direct host workflow
 
-Developers with Node 24 installed may still work without Docker:
+Developers with Node 24 installed may still work without Docker. Copy `.env.example` to `.env.local`, select a non-production API, and then start Expo:
 
 ```sh
 npm ci
@@ -79,6 +79,46 @@ npm run start
 ```
 
 Expo Router screens are under `src/app/`. The project follows the Expo SDK 58 development-server and environment-variable behavior documented in the [Expo CLI reference](https://docs.expo.dev/more/expo-cli/) and [Expo environment-variable guide](https://docs.expo.dev/guides/environment-variables/).
+
+## Configuration environments
+
+`src/config/public.ts` validates public configuration before the first API request. `EXPO_PUBLIC_API_URL` must be an absolute HTTP or HTTPS URL without credentials, a query, or a fragment. `EXPO_PUBLIC_ENVIRONMENT` must be `development`, `preview`, or `production`. There is deliberately no production fallback: a missing or malformed value stops startup instead of silently contacting production.
+
+The selected environment also controls the native identity in `app.config.ts`:
+
+| Environment | Display name | Android application ID | iOS bundle identifier | URL scheme |
+| --- | --- | --- | --- | --- |
+| `development` | Sweeple Dev | `com.example.sweeple.dev` | `com.example.sweeple.dev` | `mobile-dev` |
+| `preview` | Sweeple Preview | `com.example.sweeple.preview` | `com.example.sweeple.preview` | `mobile-preview` |
+| `production` | Sweeple | `com.example.sweeple` | `com.example.sweeple` | `mobile` |
+
+The `com.example.sweeple` identifiers are temporary placeholders and are not intended to imply ownership by a developer or organization. Replace all three variants with identifiers controlled by the publishing organization before registering the app with Apple or Google, creating distribution builds, or publishing to a store. Store identifiers should be treated as permanent once an app is distributed.
+
+Keep the production API URL stable and use a separate preview backend. The intended EAS environment values are:
+
+| Expo environment | `EXPO_PUBLIC_ENVIRONMENT` | `EXPO_PUBLIC_API_URL` |
+| --- | --- | --- |
+| `development` | `development` | Developer-selected local, LAN, or development URL |
+| `preview` | `preview` | Stable preview API URL |
+| `production` | `production` | Stable production API URL |
+
+After the Expo project is initialized, create these non-secret variables in the matching EAS environments. Pull one environment into a gitignored local file from the `mobile` directory with:
+
+```sh
+npx eas-cli@latest env:pull --environment development --path .env.local
+```
+
+Machine-specific `.env`, `.env.*`, and `.env*.local` files are ignored by the repository; only `.env.example` is committed. Verify the resolved native/public configuration for each environment before building:
+
+```sh
+EXPO_PUBLIC_API_URL=https://preview-api.example.com/api \
+EXPO_PUBLIC_ENVIRONMENT=preview \
+npx expo config --type public
+```
+
+Every value available to application code, `app.config.ts`, or an Expo Update is public. Backend credentials (`JWT_SECRET`, database, SMTP, OAuth, SSH, and deployment credentials), `EAS_TOKEN`, and signing credentials belong only in backend, CI, or EAS secret storage. Do not put them in `EXPO_PUBLIC_*`, Expo config `extra`, or application source.
+
+The backend remains authoritative for the current board through `/boards/today`. The narrow public `/api/config` response supplies `launchDate` and `boardTimezone`; it must never contain secrets. Expo Updates may change compatible JavaScript, assets, and public values, but native dependencies, permissions, schemes, plugins, identifiers, and Expo SDK changes require a new binary with a compatible runtime policy.
 
 ## Cleanup
 

@@ -2,6 +2,7 @@ import { apiRequest } from './client';
 import type { Board as GameBoard } from '../game/minesweeper';
 import type { Attempt, Board, BoardAttempt, FinishedGame, PlayedGame } from './types';
 import type { GameState } from '../game/state';
+import { getRuntimeConfig } from './config';
 
 export function getBoards(limit = 10) {
   return apiRequest<{ boards: Board[] }>(`/boards?limit=${limit}`);
@@ -46,6 +47,7 @@ type BoardLayout = {
 };
 
 export type LoadedBoard = { seed: string; date: string; board: GameBoard };
+export type TodayBoard = LoadedBoard & { launchDate: string; boardTimezone: string };
 
 function toLoadedBoard(layout: BoardLayout): LoadedBoard {
   const cellCount = layout.rows * layout.cols;
@@ -69,7 +71,15 @@ function toLoadedBoard(layout: BoardLayout): LoadedBoard {
 }
 
 export async function getTodayBoard() {
-  return toLoadedBoard(await apiRequest<BoardLayout>('/boards/today'));
+  const [layout, config] = await Promise.all([
+    apiRequest<BoardLayout>('/boards/today'),
+    getRuntimeConfig(),
+  ]);
+  return {
+    ...toLoadedBoard(layout),
+    launchDate: config.launchDate,
+    boardTimezone: config.boardTimezone,
+  } satisfies TodayBoard;
 }
 
 export async function getBoardLayout(seed: string) {
