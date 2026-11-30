@@ -80,6 +80,16 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    'expo-asset',
+    [
+      'expo-audio',
+      {
+        microphonePermission: false,
+        recordAudioAndroid: false,
+        enableBackgroundRecording: false,
+        enableBackgroundPlayback: false,
+      },
+    ],
     [
       'expo-splash-screen',
       {

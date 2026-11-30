@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Pressable,
+  Share,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +15,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { colors } from '../constants/sweeple';
+import { colors, SITE_URL } from '../constants/sweeple';
 import Cell from '../components/minesweeper/Cell';
 import Leaderboard from '../components/Leaderboard';
 import { useAuth } from '../auth/AuthProvider';
@@ -37,6 +38,12 @@ import {
   type GameState,
 } from '../game/state';
 import { formatDate, seedDate } from '../game/dates';
+import { useAudioPlayer } from 'expo-audio';
+import { boardDifficulty } from '../game/difficulty';
+import { getMyAttempts } from '../api/users';
+import { buildShareText, shareUrl } from '../game/share';
+import { usePreferences } from '../preferences/PreferencesProvider';
+import { REVEAL_SOUND } from '../game/revealSound';
 
 const GAP = 1;
 const SCREEN_PAD = 12;
@@ -144,12 +151,16 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const [syncIssue, setSyncIssue] = useState<SyncIssue | null>(null);
   const [loadReload, setLoadReload] = useState(0);
   const [clock, setClock] = useState(0);
+  const [shareError, setShareError] = useState('');
   const { token, loading: authLoading } = useAuth();
+  const { soundEnabled, highContrast } = usePreferences();
+  const revealPlayer = useAudioPlayer(REVEAL_SOUND);
   const savedMilestone = useRef(0);
   const runStart = useRef<number | null>(null);
   const submitted = useRef(false);
   const safeCells = board.rows * board.cols - board.mineCount;
   const par = useMemo(() => parClicks(board), [board]);
+  const difficulty = useMemo(() => boardDifficulty(board).difficulty, [board]);
   const revealed = useMemo(() => new Set(game.revealed), [game.revealed]);
   const flags = useMemo(() => new Set(game.flags), [game.flags]);
   const finished = game.status !== 'playing';
@@ -371,7 +382,14 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   function onCellPress(index: number) {
     if (revealed.has(index)) update(chordCell(board, game, index));
     else if (flagMode) update(toggleFlag(game, index));
-    else update(revealCell(board, game, index));
+    else {
+      const next = revealCell(board, game, index);
+      update(next);
+      if (soundEnabled && next !== game && next.clicks > game.clicks && next.status !== 'lost') {
+        revealPlayer.pause();
+        void revealPlayer.seekTo(0).then(() => revealPlayer.play()).catch(() => undefined);
+      }
+    }
   }
 
   function onCellLongPress(index: number) {
@@ -386,6 +404,35 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
     setSyncIssue(null);
     setPlayedResult(null);
     setGame(newGame(board, seed));
+  }
+
+  async function shareResult() {
+    setShareError('');
+    let streak: number | null = null;
+    if (token) {
+      try {
+        streak = (await getMyAttempts(token, { limit: 1 })).stats.currentStreak;
+      } catch {
+        // Sharing still works when the optional streak lookup fails.
+      }
+    }
+    const status = game.status === 'won' ? 'won' : 'lost';
+    const message = buildShareText({
+      dateLabel: formatDate(date, 'long'),
+      status,
+      completion: playedResult?.completionPercentage ?? percentCleared(game),
+      clicks: game.clicks,
+      timeMs: playedResult?.timeMs ?? game.elapsedMs ?? 0,
+      efficiency: status === 'won' ? score : 0,
+      streak,
+      difficulty,
+      url: shareUrl(seed, SITE_URL),
+    });
+    try {
+      await Share.share({ message, title: 'Share your Sweeple result' });
+    } catch (requestError) {
+      setShareError(requestError instanceof Error ? requestError.message : 'Could not open sharing. Try again.');
+    }
   }
 
   const pinch = Gesture.Pinch()
@@ -489,6 +536,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
                       wrongFlag={finished && flags.has(index) && !isMine}
                       won={won}
                       disabled={finished}
+                      highContrast={highContrast}
                     />
                   ))}
                 </Animated.View>
@@ -505,6 +553,10 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
                 ? `${game.clicks} clicks - ${score}% efficiency - ${formatDuration(elapsed)}`
                 : `${playedResult?.completionPercentage ?? percentCleared(game)}% cleared after ${game.clicks} clicks.`}
             </Text>
+            {shareError ? <Text style={styles.shareError}>{shareError}</Text> : null}
+            <Pressable style={styles.shareButton} onPress={shareResult}>
+              <Text style={styles.shareButtonText}>Share result</Text>
+            </Pressable>
           </View>
         ) : (
           <Pressable
@@ -609,6 +661,9 @@ const styles = StyleSheet.create({
   },
   resultTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
   resultCopy: { fontSize: 14, color: colors.textSoft },
+  shareError: { marginTop: 6, textAlign: 'center', fontSize: 13, color: colors.error },
+  shareButton: { minHeight: 44, marginTop: 10, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primary },
+  shareButtonText: { fontSize: 14, fontWeight: '700', color: colors.onPrimary },
   center: { alignItems: 'center', justifyContent: 'center' },
   loadError: { alignItems: 'center', gap: 14, paddingHorizontal: 24 },
   retryButton: { minHeight: 42, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primary },

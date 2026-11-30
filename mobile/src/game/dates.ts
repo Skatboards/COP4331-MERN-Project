@@ -11,9 +11,10 @@ export function addDays(date: string, days: number): string {
   return new Date(parsed.getTime() + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-type DateStyle = 'short' | 'weekday' | 'weekdayLong';
+type DateStyle = 'long' | 'short' | 'weekday' | 'weekdayLong';
 
 const FORMATS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
+  long: { month: 'long', day: 'numeric', year: 'numeric' },        // "November 28, 2026"
   short: { month: 'short', day: 'numeric' },                       // "Nov 28"
   weekday: { weekday: 'short' },                                   // "Sat"
   weekdayLong: { weekday: 'long', month: 'long', day: 'numeric' }, // "Saturday, November 28"

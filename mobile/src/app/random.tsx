@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Text, StyleSheet, ActivityIndicator, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../constants/sweeple';
 import { useAuth } from '../auth/AuthProvider';
 import { getMyAttempts } from '../api/users';
@@ -14,8 +14,9 @@ export default function RandomScreen() {
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (loading) return;
+    void reload;
     let active = true;
 
     function open(played: string[], today: string, availableFrom: string) {
@@ -48,7 +49,7 @@ export default function RandomScreen() {
     return () => {
       active = false;
     };
-  }, [token, loading, reload]);
+  }, [token, loading, reload]));
 
   return (
     <SafeAreaView style={styles.screen}>

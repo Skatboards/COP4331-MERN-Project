@@ -14,6 +14,7 @@ type CellProps = {
     wrongFlag: boolean;
     won: boolean;
     disabled: boolean;
+    highContrast: boolean;
 };
 
 export default function Cell(p: CellProps){
@@ -46,6 +47,7 @@ export default function Cell(p: CellProps){
             styles.cell,
             { width: p.size, height: p.size },
             p.revealed ? styles.open: styles.hidden,
+            p.highContrast && (p.revealed ? styles.openHighContrast : styles.hiddenHighContrast),
             p.exploded && styles.boom
         ]}
         >
@@ -66,6 +68,18 @@ const styles = StyleSheet.create({
         borderRightColor: colors.cellBorder,
     },
     open: { backgroundColor: colors.surface},
+    hiddenHighContrast: {
+        backgroundColor: '#d9ddd0',
+        borderTopColor: '#ffffff',
+        borderLeftColor: '#ffffff',
+        borderBottomColor: '#4d5148',
+        borderRightColor: '#4d5148',
+    },
+    openHighContrast: {
+        borderWidth: 1,
+        borderColor: '#4d5148',
+        backgroundColor: '#ffffff',
+    },
     glyph: {fontWeight: '700'},
     boom: { backgroundColor: colors.error},
 });

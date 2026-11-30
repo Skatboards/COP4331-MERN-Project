@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link } from 'expo-router';
+import { Link, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors } from '../constants/sweeple';
 import { useAuth } from '../auth/AuthProvider';
@@ -21,8 +21,8 @@ import { useTodayBoard } from '../hooks/useTodayBoard';
 
 // Home screen for signed-in players (the website's DashboardPage)
 export default function Dashboard() {
-  const { token, user, logout } = useAuth();
-  const { today: loadedToday, error: boardError, retry: retryBoard } = useTodayBoard();
+  const { token, user, logout, refreshUser } = useAuth();
+  const { today: loadedToday, error: boardError, retry: retryBoard, refresh: refreshBoard } = useTodayBoard();
   const today = loadedToday?.date;
   const seed = loadedToday?.seed ?? null;
   const details = useMemo(() => loadedToday ? boardDifficulty(loadedToday.board) : null, [loadedToday]);
@@ -30,13 +30,23 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [solvedBy, setSolvedBy] = useState<number | null>(null);
-  // Your recent games and stats
-  useEffect(() => {
+  const [reload, setReload] = useState(0);
+  const focusedOnce = useRef(false);
+
+  // Refresh account stats and board summaries whenever the dashboard regains focus.
+  useFocusEffect(useCallback(() => {
+    void reload;
+    if (focusedOnce.current) refreshBoard();
+    else focusedOnce.current = true;
     if (!token) return;
     let active = true;
+    setError('');
+    void refreshUser();
     getMyAttempts(token, { limit: 20 })
       .then((result) => {
-        if (active) setData(result);
+        if (active) {
+          setData(result);
+        }
       })
       .catch((requestError: unknown) => {
         if (!active) return;
@@ -46,27 +56,31 @@ export default function Dashboard() {
         }
         setError(requestError instanceof Error ? requestError.message : 'Could not load your stats.');
       });
+    if (seed) {
+      getBoard(seed)
+        .then(({ board }) => {
+          if (active) setSolvedBy(board.totalCompletions);
+        })
+        .catch((requestError: unknown) => {
+          if (!active) return;
+          if (requestError instanceof ApiError && requestError.status === 404) {
+            setSolvedBy(0);
+          } else {
+            setSolvedBy(null);
+            setError(requestError instanceof Error ? requestError.message : 'Could not load today’s board summary.');
+          }
+        });
+    }
     return () => {
       active = false;
     };
-  }, [token, logout]);
-  // How many people have solved today's board
-useEffect(() => {
-  if (!seed) return;
-  let active = true;
-  getBoard(seed)
-    .then(({ board }) => {
-      if (active) setSolvedBy(board.totalCompletions);
-    })
-    .catch((requestError: unknown) => {
-      if (!active) return;
-      // 404 = nobody has finished today's board yet
-      setSolvedBy(requestError instanceof ApiError && requestError.status === 404 ? 0 : null);
-    });
-  return () => {
-    active = false;
-  };
-}, [seed]);
+  }, [token, logout, refreshUser, refreshBoard, seed, reload]));
+
+  function retrySummary() {
+    setError('');
+    setReload((value) => value + 1);
+    if (boardError) retryBoard();
+  }
 
   const week = useMemo(
     () => loadedToday
@@ -126,7 +140,12 @@ useEffect(() => {
           <StatTile label="Boards won" value={stats?.gamesWon ?? '–'} />
           <StatTile label="Win rate" value={stats ? `${stats.winRate}%` : '–'} />
         </View>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? (
+          <View style={styles.errorRow}>
+            <Text style={styles.error}>{error}</Text>
+            <Pressable onPress={retrySummary}><Text style={styles.textLink}>Try again</Text></Pressable>
+          </View>
+        ) : null}
         {/* Today's board */}
         <View style={styles.todayCard}>
         {loadedToday ? (
@@ -206,7 +225,7 @@ useEffect(() => {
                 ))}
                 </View>
 
-                <Leaderboard title="Leaderboard" tabs />
+                <Leaderboard title="Leaderboard" tabs reloadKey={reload} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -287,4 +306,5 @@ const styles = StyleSheet.create({
   statLabel: { fontSize: 13, color: colors.textSoft },
   statValue: { fontSize: 13, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
   boardError: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 });

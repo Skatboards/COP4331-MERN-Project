@@ -1,16 +1,43 @@
-import { useEffect } from 'react';
+import { useCallback } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link, router } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../auth/AuthProvider';
 import { colors } from '../constants/sweeple';
+import { usePreferences } from '../preferences/PreferencesProvider';
+
+function PreferenceToggle({ label, copy, enabled, onChange }: {
+    label: string;
+    copy: string;
+    enabled: boolean;
+    onChange: (enabled: boolean) => void;
+}) {
+    return (
+        <View style={styles.preferenceRow}>
+            <View style={styles.preferenceCopy}>
+                <Text style={styles.preferenceLabel}>{label}</Text>
+                <Text style={styles.preferenceDescription}>{copy}</Text>
+            </View>
+            <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: enabled }}
+                onPress={() => onChange(!enabled)}
+                style={[styles.toggle, enabled && styles.toggleOn]}
+            >
+                <View style={[styles.toggleKnob, enabled && styles.toggleKnobOn]} />
+            </Pressable>
+        </View>
+    );
+}
 
 export default function SettingsScreen(){
     const { user, logout, refreshUser, sessionError } = useAuth();
+    const { soundEnabled, highContrast, setSoundEnabled, setHighContrast } = usePreferences();
 
-    useEffect(()=> {
+    useFocusEffect(useCallback(() => {
         void refreshUser();
-    }, [refreshUser]);
+    }, [refreshUser]));
 
     return(
         <SafeAreaView style={styles.screen}>
@@ -20,6 +47,22 @@ export default function SettingsScreen(){
                 </Pressable>
 
                 <Text style={styles.title}>Settings</Text>
+
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Preferences</Text>
+                    <PreferenceToggle
+                        label="Sound effects"
+                        copy="Play a sound when you reveal a tile."
+                        enabled={soundEnabled}
+                        onChange={setSoundEnabled}
+                    />
+                    <PreferenceToggle
+                        label="High contrast"
+                        copy="Increase contrast on board tiles and text."
+                        enabled={highContrast}
+                        onChange={setHighContrast}
+                    />
+                </View>
 
                 <View style={styles.card}>
                     <Text style= {styles.cardTitle}>Account</Text>
@@ -76,6 +119,7 @@ const styles = StyleSheet.create({
   backText: { fontSize: 15, fontWeight: '600', color: colors.brandText },
   title: { fontSize: 28, fontWeight: '800', letterSpacing: -1, color: colors.text, marginTop: 16, marginBottom: 20 },
   card: {
+    marginBottom: 16,
     padding: 18,
     borderWidth: 1,
     borderColor: colors.line,
@@ -84,6 +128,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cardTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+  preferenceRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8 },
+  preferenceCopy: { flex: 1, gap: 2 },
+  preferenceLabel: { fontSize: 14, fontWeight: '700', color: colors.text },
+  preferenceDescription: { fontSize: 12, lineHeight: 17, color: colors.textSoft },
+  toggle: { width: 48, height: 28, padding: 3, justifyContent: 'center', borderRadius: 14, backgroundColor: colors.line },
+  toggleOn: { backgroundColor: colors.brand },
+  toggleKnob: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.surface },
+  toggleKnobOn: { alignSelf: 'flex-end' },
   error: { fontSize: 13, color: colors.error },
   row: {
     flexDirection: 'row',

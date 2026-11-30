@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/sweeple';
 import { useState } from 'react'
 import { register} from '../api/auth';
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 
 
 export default function RegisterScreen() {
@@ -14,14 +14,13 @@ export default function RegisterScreen() {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [done, setDone] = useState('');
-    const [welcome, setWelcome] = useState('');
     function findProblem(): string | null{
         if(!/^[A-Za-z0-9_]{3,20}$/.test(username.trim())){
             return 'Username must be 3-20 letters, numbers, or underscores.';
         }
         if (!email.includes('@')) return 'Enter a valid email address.';
         if(password.length < 8) return 'Password must be at least 8 characters.';
-        if( password != confirm) return 'Passwords dont match.';
+        if (password !== confirm) return 'Passwords do not match.';
         return null;
     }
     async function onRegister(){
@@ -55,6 +54,9 @@ export default function RegisterScreen() {
                 <Pressable style = {styles.button} onPress={() => router.back()}>
                     <Text style={styles.buttonText}>Back to sign in</Text>
                 </Pressable>
+                <Link href={{ pathname: '/resend-verification', params: { email: email.trim() } }} style={styles.linkStrong}>
+                    Resend verification email
+                </Link>
             </SafeAreaView>
         )
     }
@@ -98,8 +100,11 @@ export default function RegisterScreen() {
                 </View>
                {error ? <Text style={styles.error}>{error}</Text>: null}
                 <Pressable style = {styles.button}
+                disabled={loading}
                 onPress = {onRegister}>
-                <Text style={styles.buttonText}>Register</Text>
+                {loading
+                    ? <ActivityIndicator color={colors.text} />
+                    : <Text style={styles.buttonText}>Register</Text>}
                 </Pressable>
                 <Pressable onPress={() => router.back()}>
                     <Text style={styles.link}>

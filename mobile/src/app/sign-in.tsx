@@ -4,12 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/sweeple';
 import { useAuth } from '../auth/AuthProvider';
 import { Link, router } from 'expo-router';
+import { ApiError } from '../api/client';
 
 export default function SignInScreen() {
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [unverifiedLogin, setUnverifiedLogin] = useState('');
   const { login, sessionError } = useAuth();
   async function onSignIn(){
     setError('');
@@ -18,6 +20,9 @@ export default function SignInScreen() {
       await login(loginName, password);
       router.back();
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'EMAIL_NOT_VERIFIED') {
+        setUnverifiedLogin(loginName.trim());
+      }
       setError (e instanceof Error ? e.message : 'something went wrong.');
     } finally {
       setLoading(false);
@@ -52,6 +57,17 @@ export default function SignInScreen() {
           onChangeText = {setPassword}
           />
           {error || sessionError ? <Text style={styles.error}>{error || sessionError}</Text>: null}
+          {unverifiedLogin ? (
+            <Link
+              href={{
+                pathname: '/resend-verification',
+                params: unverifiedLogin.includes('@') ? { email: unverifiedLogin } : {},
+              }}
+              style={styles.inlineLink}
+            >
+              Resend verification email
+            </Link>
+          ) : null}
           
           <Pressable style = {styles.button}
           disabled={loading}
@@ -60,6 +76,7 @@ export default function SignInScreen() {
               ? <ActivityIndicator color={colors.text} />
               : <Text style={styles.buttonText}>Sign in</Text>}
           </Pressable>
+          <Link href="/forgot-password" style={styles.inlineLink}>Forgot password?</Link>
           <Link href="/register" style = {styles.Link}>
             No Account? <Text style={styles.linkStrong}>Create one</Text>
           </Link>
@@ -103,6 +120,7 @@ const styles = StyleSheet.create({
   buttonText: {fontSize: 17, fontWeight: '700', color: colors.text},
   error: { color: colors.error, fontSize: 14, marginTop: 8},
   Link: { textAlign: 'center', marginTop: 16, fontSize: 14, color: colors.textSoft},
+  inlineLink: { textAlign: 'center', marginTop: 8, fontSize: 14, fontWeight: '700', color: colors.brandText },
   linkStrong: { color: colors.brandText, fontWeight: '700'},
   backText: { fontSize: 15, fontWeight: '600', color: colors.brandText},
   back: {alignSelf: 'flex-start', paddingVertical: 8, marginTop: 8},

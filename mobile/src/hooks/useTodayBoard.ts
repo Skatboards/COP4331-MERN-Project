@@ -29,5 +29,9 @@ export function useTodayBoard() {
     setReload((value) => value + 1);
   }, []);
 
-  return { today, error, retry };
+  const refresh = useCallback(() => {
+    setReload((value) => value + 1);
+  }, []);
+
+  return { today, error, retry, refresh };
 }
