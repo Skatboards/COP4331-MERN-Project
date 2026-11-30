@@ -17,6 +17,10 @@ function launchDate() {
   return /^\d{4}-\d{2}-\d{2}$/.test(value ?? '') ? value : DEFAULT_LAUNCH_DATE;
 }
 
+function boardTimezone() {
+  return process.env.BOARD_TIMEZONE || DEFAULT_BOARD_TIMEZONE;
+}
+
 // "2026-11-12" for "daily-2026-11-12"; null for other seeds or bad dates
 function seedDate(seed) {
   const date = typeof seed === 'string' ? seed.match(/^daily-(\d{4}-\d{2}-\d{2})$/)?.[1] : null;
@@ -29,7 +33,7 @@ function seedDate(seed) {
 // The board day shown to everyone, in the configured board time zone.
 function todayKey(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: process.env.BOARD_TIMEZONE || DEFAULT_BOARD_TIMEZONE,
+    timeZone: boardTimezone(),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
@@ -74,6 +78,7 @@ function isOnTime(seed, at = new Date()) {
 module.exports = {
   DAY_MS,
   launchDate,
+  boardTimezone,
   seedDate,
   todayKey,
   todaySeed,

@@ -1,0 +1,12 @@
+*
+!app.json
+!assets/
+!assets/**
+!eslint.config.js
+!package.json
+!package-lock.json
+!scripts/
+!scripts/**
+!src/
+!src/**
+!tsconfig.json

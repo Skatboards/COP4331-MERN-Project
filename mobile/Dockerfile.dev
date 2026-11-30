@@ -1,0 +1,23 @@
+FROM node:24-bookworm-slim
+
+ENV EXPO_NO_TELEMETRY=1
+
+WORKDIR /app
+
+RUN mkdir -p /app/.expo /home/node/.expo \
+    && chown node:node /app /app/.expo /home/node/.expo
+
+COPY --chown=node:node package.json package-lock.json ./
+
+USER node
+
+RUN npm ci
+
+COPY --chown=node:node . ./
+
+EXPOSE 8081
+
+# Keep the development tool container available for commands launched from
+# Docker Desktop's Exec view. Metro, web, lint, and validation are started
+# explicitly so developers can choose the workflow they need.
+CMD ["node", "-e", "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 2147483647)"]

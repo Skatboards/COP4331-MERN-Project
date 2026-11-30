@@ -74,10 +74,52 @@ jobs:
         working-directory: ${{ matrix.workspace }}
         run: npm run test --if-present
 
+  mobile:
+    name: Mobile quality and contracts
+    runs-on: ubuntu-24.04
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_PUBLIC_API_URL: https://api.example.invalid/api
+      EXPO_PUBLIC_ENVIRONMENT: development
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Lint mobile
+        working-directory: mobile
+        run: npx expo lint --no-cache --max-warnings 0
+
+      - name: Type-check mobile
+        working-directory: mobile
+        run: npx tsc --noEmit
+
+      - name: Run mobile unit and contract tests
+        working-directory: mobile
+        run: npm test
+
+      - name: Check Expo dependencies and configuration
+        working-directory: mobile
+        run: npm run doctor
+
+      - name: Export the mobile web bundle
+        working-directory: mobile
+        run: npm run export:web
+
   compose:
     name: Docker Compose
     runs-on: ubuntu-24.04
-    needs: quality
+    needs: [quality, mobile]
     timeout-minutes: 15
     env:
       IMAGE_TAG: ci-${{ github.sha }}
