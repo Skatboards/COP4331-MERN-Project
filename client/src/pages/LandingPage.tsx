@@ -64,24 +64,28 @@ export default function LandingPage() {
         ))}
       </section>
 
-      <section className="rules-section" aria-labelledby="rules-title">
-        <div className="rules-heading">
-          <h2 id="rules-title">How to play</h2>
-        </div>
-        <div className="rules-grid">
-          {rules.map((rule, index) => (
-            <article className="rule-card" key={rule.title}>
-              <span className="rule-number">{String(index + 1).padStart(2, '0')}</span>
-              <h3>{rule.title}</h3>
-              <p>{rule.copy}</p>
-            </article>
-          ))}
-        </div>
-        <a className="landing-help-link" href="https://minesweeper.online/help/gameplay" target="_blank" rel="noreferrer">
-          More detailed Minesweeper help <span aria-hidden="true">↗</span>
-        </a>
-      </section>
-      <ScoreCard />
+      <div className="landing-columns">
+        <section className="rules-card" aria-labelledby="rules-title">
+          <div className="rules-heading">
+            <h2 id="rules-title">How to play</h2>
+            <a className="rules-help-link" href="https://minesweeper.online/help/gameplay" target="_blank" rel="noreferrer">
+              More detailed help <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+          <ol className="rules-list">
+            {rules.map((rule, index) => (
+              <li className="rule-step" key={rule.title}>
+                <span className="rule-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                <div>
+                  <h3>{rule.title}</h3>
+                  <p>{rule.copy}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <ScoreCard />
+      </div>
     </main>
   );
 }
