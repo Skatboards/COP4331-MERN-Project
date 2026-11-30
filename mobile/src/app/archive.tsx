@@ -55,6 +55,7 @@ export default function ArchiveScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!token || !loadedToday) return;
+      void reload;
       let active = true;
       setData(null);
       getMyAttempts(token, { limit: 100, from: range.first, to: range.last })
@@ -74,7 +75,7 @@ export default function ArchiveScreen() {
       return () => {
         active = false;
       };
-    }, [token, loadedToday, range.first, range.last, reload]),
+    }, [token, loadedToday, range.first, range.last, reload, logout]),
   );
 
   const days = useMemo(

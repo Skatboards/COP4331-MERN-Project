@@ -6,11 +6,11 @@ import { useAuth } from '../auth/AuthProvider';
 import { colors } from '../constants/sweeple';
 
 export default function SettingsScreen(){
-    const{user, logout, refreshUser} = useAuth();
+    const { user, logout, refreshUser, sessionError } = useAuth();
 
     useEffect(()=> {
-        refreshUser();
-    }, []);
+        void refreshUser();
+    }, [refreshUser]);
 
     return(
         <SafeAreaView style={styles.screen}>
@@ -23,6 +23,8 @@ export default function SettingsScreen(){
 
                 <View style={styles.card}>
                     <Text style= {styles.cardTitle}>Account</Text>
+
+                    {sessionError ? <Text style={styles.error}>{sessionError}</Text> : null}
 
                     {user ? (
                         <>
@@ -82,6 +84,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   cardTitle: { fontSize: 18, fontWeight: '800', color: colors.text },
+  error: { fontSize: 13, color: colors.error },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

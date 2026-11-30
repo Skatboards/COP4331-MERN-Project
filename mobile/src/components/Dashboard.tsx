@@ -49,7 +49,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, logout]);
   // How many people have solved today's board
 useEffect(() => {
   if (!seed) return;

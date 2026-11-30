@@ -3,15 +3,14 @@ import { Pressable, View, Text, StyleSheet, TextInput, ActivityIndicator } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../constants/sweeple';
 import { useAuth } from '../auth/AuthProvider';
-import { Link } from 'expo-router';
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 
 export default function SignInScreen() {
   const [loginName, setLoginName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const {login} = useAuth();
+  const { login, sessionError } = useAuth();
   async function onSignIn(){
     setError('');
     setLoading(true);
@@ -52,11 +51,14 @@ export default function SignInScreen() {
           value = {password}
           onChangeText = {setPassword}
           />
-          {error ? <Text style={styles.error}>{error}</Text>: null}
+          {error || sessionError ? <Text style={styles.error}>{error || sessionError}</Text>: null}
           
           <Pressable style = {styles.button}
+          disabled={loading}
           onPress = {onSignIn}>
-            <Text style={styles.buttonText}>Sign in</Text>
+            {loading
+              ? <ActivityIndicator color={colors.text} />
+              : <Text style={styles.buttonText}>Sign in</Text>}
           </Pressable>
           <Link href="/register" style = {styles.Link}>
             No Account? <Text style={styles.linkStrong}>Create one</Text>

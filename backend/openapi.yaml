@@ -84,10 +84,21 @@ paths:
     get:
       tags: [Config]
       summary: Public runtime configuration
-      description: Returns the backend's public board-policy values. This endpoint never returns secrets.
+      description: Returns the backend's public board-policy values. This endpoint never returns secrets. Clients may revalidate a cached response with its ETag.
+      parameters:
+        - name: If-None-Match
+          in: header
+          description: ETag from a previous successful response
+          schema: { type: string }
       responses:
         '200':
           description: Public runtime configuration
+          headers:
+            ETag:
+              description: Version identifier for conditional requests
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=0, must-revalidate' }
           content:
             application/json:
               schema:
@@ -101,6 +112,8 @@ paths:
                   boardTimezone:
                     type: string
                     example: America/New_York
+        '304':
+          description: The cached configuration is still current
 
   /api/auth/register:
     post:

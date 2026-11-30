@@ -1,8 +1,16 @@
 import { apiRequest } from './client';
 import type { Board as GameBoard } from '../game/minesweeper';
-import type { Attempt, Board, BoardAttempt, FinishedGame, PlayedGame } from './types';
+import type {
+  Attempt,
+  Board,
+  BoardAttempt,
+  BoardLayout,
+  FinishedGame,
+  PlayedGame,
+} from './types';
 import type { GameState } from '../game/state';
 import { getRuntimeConfig } from './config';
+import { readBoardLayout } from './contracts';
 
 export function getBoards(limit = 10) {
   return apiRequest<{ boards: Board[] }>(`/boards?limit=${limit}`);
@@ -35,17 +43,6 @@ export function getGameProgress(token: string, seed: string) {
   );
 }
 
-type BoardLayout = {
-  seed: string;
-  date: string;
-  rows: number;
-  cols: number;
-  mineCount: number;
-  mines: number[];
-  adjacent: number[];
-  start: number;
-};
-
 export type LoadedBoard = { seed: string; date: string; board: GameBoard };
 export type TodayBoard = LoadedBoard & { launchDate: string; boardTimezone: string };
 
@@ -71,19 +68,20 @@ function toLoadedBoard(layout: BoardLayout): LoadedBoard {
 }
 
 export async function getTodayBoard() {
-  const [layout, config] = await Promise.all([
-    apiRequest<BoardLayout>('/boards/today'),
+  const [layoutResponse, config] = await Promise.all([
+    apiRequest<unknown>('/boards/today'),
     getRuntimeConfig(),
   ]);
   return {
-    ...toLoadedBoard(layout),
+    ...toLoadedBoard(readBoardLayout(layoutResponse)),
     launchDate: config.launchDate,
     boardTimezone: config.boardTimezone,
   } satisfies TodayBoard;
 }
 
 export async function getBoardLayout(seed: string) {
-  return toLoadedBoard(await apiRequest<BoardLayout>(`/boards/${encodeURIComponent(seed)}/layout`));
+  const response = await apiRequest<unknown>(`/boards/${encodeURIComponent(seed)}/layout`);
+  return toLoadedBoard(readBoardLayout(response));
 }
 
 export function saveGameProgress(token: string, seed: string, game: GameState, completionPercentage: number) {

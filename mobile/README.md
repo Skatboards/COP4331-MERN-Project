@@ -120,6 +120,8 @@ Every value available to application code, `app.config.ts`, or an Expo Update is
 
 The backend remains authoritative for the current board through `/boards/today`. The narrow public `/api/config` response supplies `launchDate` and `boardTimezone`; it must never contain secrets. Expo Updates may change compatible JavaScript, assets, and public values, but native dependencies, permissions, schemes, plugins, identifiers, and Expo SDK changes require a new binary with a compatible runtime policy.
 
+The mobile app stores the last validated `/api/config` response in AsyncStorage for 24 hours. After that TTL it sends the stored ETag in `If-None-Match`; a `304 Not Modified` refreshes the cache timestamp without downloading the configuration again. A validated stale value is used when the device is offline, while malformed server responses are rejected and never replace the cache. Code that must check immediately can call `refreshRuntimeConfig()` from `src/api/config.ts`.
+
 ## Cleanup
 
 Stop the development stack without deleting dependency or database volumes:

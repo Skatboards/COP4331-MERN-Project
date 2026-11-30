@@ -1,5 +1,5 @@
 import { apiRequest } from './client';
-import type { CurrentUser } from './types';
+import type { CurrentUser, LinkedProvider } from './types';
 
 export type LoginResponse = { token: string; user: CurrentUser };
 export type RegistrationInput = {
@@ -8,7 +8,7 @@ export type RegistrationInput = {
   password: string;
 };
 export type MessageResponse = { message: string };
-export type Provider = { id: string; name: string };
+export type Provider = { id: 'password' | LinkedProvider; name: string };
 
 // The ways to sign in that the server has turned on
 export function getProviders() {

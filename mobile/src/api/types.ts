@@ -1,3 +1,7 @@
+// Lowest to highest; see backend/lib/roles.js.
+export type Role = 'user' | 'admin' | 'siteadmin';
+export type LinkedProvider = 'github' | 'google';
+
 export type CurrentUser = {
   id: string;
   firstName: string;
@@ -5,13 +9,13 @@ export type CurrentUser = {
   username: string;
   email: string;
   emailVerified: boolean;
+  role: Role;
+  providers: LinkedProvider[];
   totalClicks: number;
   boardsCompleted: number;
   efficiency: number;
   createdAt?: string;
 };
-
-
 
 export type Player = {
   _id: string;
@@ -81,13 +85,30 @@ export type ArchiveStats = {
   winRate: number;
   averageEfficiency: number;
   totalClicks: number;
-  bestEfficiency?: number;
-  currentStreak?: number;
-  longestStreak?: number;
-  efficiencyRank?: number | null;
-  playersRanked?: number;
+  bestEfficiency: number;
+  currentStreak: number;
+  longestStreak: number;
+  efficiencyRank: number | null;
+  playersRanked: number;
 };
 
-export type BoardAttempt = Pick<Attempt, 'clicks' | 'completed' | 'efficiency' | 'status' | 'completedAt' | 'completionPercentage' | 'timeMs' | 'onTime'> & {
+export type BoardAttempt = Pick<Attempt, 'clicks' | 'completed' | 'efficiency' | 'completedAt' | 'completionPercentage' | 'timeMs' | 'onTime'> & {
   username: string | null;
+  status: 'won' | 'lost';
+};
+
+export type BoardLayout = {
+  seed: string;
+  date: string;
+  rows: number;
+  cols: number;
+  mineCount: number;
+  mines: number[];
+  adjacent: number[];
+  start: number;
+};
+
+export type RuntimeConfig = {
+  launchDate: string;
+  boardTimezone: string;
 };
