@@ -84,7 +84,7 @@ export default function LandingScreen() {
                 <View style={styles.hero}>
                     <Text style={styles.eyebrow}>DAILY MINESWEEPER · {todayLabel.toUpperCase()}</Text>
                     <Text style={styles.headline}>One board a day.{'\n'}The same board for everyone.</Text>
-                    <Text style={styles.lede}>Clear today's 16 × 16 field in as few taps as you can, then see how you stack up.</Text>
+                    <Text style={styles.lede}>{`Clear today's 16 × 16 field in as few taps as you can, then see how you stack up.`}</Text>
                     {details ? <DifficultyBadge difficulty={difficulty} minClicks={minClicks} /> : null}
                     {boardError ? (
                         <View style={styles.boardError}>
@@ -100,7 +100,7 @@ export default function LandingScreen() {
                         <View style={styles.ctaRow}>
                             <Link href="/play" asChild>
                                 <Pressable style={styles.primaryButton}>
-                                <Text style={styles.primaryButtonText}>Play today's puzzle →</Text>
+                                <Text style={styles.primaryButtonText}>{`Play today's puzzle →`}</Text>
                                 </Pressable>
                             </Link>
                             <Pressable style={styles.secondaryButton} onPress={shareToday}>

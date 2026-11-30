@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -85,30 +85,42 @@ async function loadRequestedBoard(
   return { loaded: await getBoardLayout(seed), mode: requestedMode };
 }
 
+type BoardLoadResult = {
+  requestKey: string;
+  result: { loaded: LoadedBoard; mode: PlayMode } | null;
+  error: string;
+};
+
 export default function PlayScreen() {
   const params = useLocalSearchParams<{ seed?: string; mode?: string }>();
   const requestedSeed = Array.isArray(params.seed) ? params.seed[0] : params.seed;
   const requestedMode = Array.isArray(params.mode) ? params.mode[0] : params.mode;
-  const [loaded, setLoaded] = useState<{ loaded: LoadedBoard; mode: PlayMode } | null>(null);
-  const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const requestKey = [requestedMode ?? 'daily', requestedSeed ?? '', reload].join(':');
+  const [loadResult, setLoadResult] = useState<BoardLoadResult | null>(null);
 
   useEffect(() => {
     let active = true;
-    setLoaded(null);
-    setError('');
     loadRequestedBoard(requestedSeed, requestedMode)
       .then((result) => {
-        if (active) setLoaded(result);
+        if (active) setLoadResult({ requestKey, result, error: '' });
       })
       .catch((requestError: unknown) => {
         if (!active) return;
-        setError(requestError instanceof Error ? requestError.message : 'Could not load this board.');
+        setLoadResult({
+          requestKey,
+          result: null,
+          error: requestError instanceof Error ? requestError.message : 'Could not load this board.',
+        });
       });
     return () => {
       active = false;
     };
-  }, [requestedSeed, requestedMode, reload]);
+  }, [requestedSeed, requestedMode, requestKey]);
+
+  const currentLoad = loadResult?.requestKey === requestKey ? loadResult : null;
+  const loaded = currentLoad?.result ?? null;
+  const error = currentLoad?.error ?? '';
 
   if (!loaded) {
     return (
@@ -134,6 +146,28 @@ type SyncIssue =
   | { kind: 'progress'; message: string; game: GameState; completionPercentage: number }
   | { kind: 'attempt'; message: string; game: GameState };
 
+function percentCleared(value: GameState, safeCells: number) {
+  if (safeCells <= 0) return 100;
+  return Math.floor((new Set(value.revealed).size / safeCells) * 100);
+}
+
+function finishedPayload(value: GameState, safeCells: number, par: number, mode: PlayMode): FinishedGame {
+  const status = value.status === 'won' ? 'won' : 'lost';
+  return {
+    clicks: value.clicks,
+    status,
+    efficiency: status === 'won' ? efficiency(par, value.clicks) : 0,
+    completionPercentage: percentCleared(value, safeCells),
+    timeMs: Math.round(value.elapsedMs ?? 0),
+    mode,
+    finalState: {
+      revealed: value.revealed,
+      flags: value.flags,
+      explodedAt: value.explodedAt,
+    },
+  };
+}
+
 function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }) {
   const { seed, date, board } = loaded;
   const storageKey = `sweeple.game.${seed}`;
@@ -144,13 +178,14 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const viewHeight = board.rows * tile + (board.rows - 1) * GAP;
   const [game, setGame] = useState<GameState>(() => newGame(board, seed));
   const gameRef = useRef(game);
-  const [ready, setReady] = useState(false);
   const [flagMode, setFlagMode] = useState(false);
   const [recorded, setRecorded] = useState(0);
   const [playedResult, setPlayedResult] = useState<PlayedGame | null>(null);
   const [syncIssue, setSyncIssue] = useState<SyncIssue | null>(null);
   const [loadReload, setLoadReload] = useState(0);
   const [clock, setClock] = useState(0);
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
   const [shareError, setShareError] = useState('');
   const { token, loading: authLoading } = useAuth();
   const { soundEnabled, highContrast } = usePreferences();
@@ -158,6 +193,11 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const savedMilestone = useRef(0);
   const runStart = useRef<number | null>(null);
   const submitted = useRef(false);
+  const setRunStart = useCallback((startedAt: number | null) => {
+    runStart.current = startedAt;
+    setRunStartedAt(startedAt);
+    if (startedAt !== null) setClock(startedAt);
+  }, []);
   const safeCells = board.rows * board.cols - board.mineCount;
   const par = useMemo(() => parClicks(board), [board]);
   const difficulty = useMemo(() => boardDifficulty(board).difficulty, [board]);
@@ -170,6 +210,8 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const isArchive = mode === 'archive';
   const isRandom = mode === 'random';
   const minesLeft = board.mineCount - game.flags.length;
+  const restoreKey = `${storageKey}:${token ?? 'anonymous'}:${loadReload}`;
+  const ready = !authLoading && restoredFor === restoreKey;
 
   const scale = useSharedValue(1);
   const x = useSharedValue(0);
@@ -177,43 +219,10 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const pinchStart = useSharedValue({ scale: 1, x: 0, y: 0, focalX: 0, focalY: 0 });
   const panStart = useSharedValue({ x: 0, y: 0 });
 
-  function percentCleared(value: GameState) {
-    if (safeCells <= 0) return 100;
-    return Math.floor((new Set(value.revealed).size / safeCells) * 100);
-  }
-
-  function elapsedNow() {
-    return elapsedAt(game.elapsedMs, runStart.current, Date.now());
-  }
-
-  function withElapsed(next: GameState) {
-    const at = Date.now();
-    const timed = captureElapsed(game, next, runStart.current, at);
-    runStart.current = timed.runStartedAt;
-    return timed.game;
-  }
-
-  function finishedPayload(value: GameState): FinishedGame {
-    const status = value.status === 'won' ? 'won' : 'lost';
-    return {
-      clicks: value.clicks,
-      status,
-      efficiency: status === 'won' ? efficiency(par, value.clicks) : 0,
-      completionPercentage: percentCleared(value),
-      timeMs: Math.round(value.elapsedMs ?? 0),
-      mode,
-      finalState: {
-        revealed: value.revealed,
-        flags: value.flags,
-        explodedAt: value.explodedAt,
-      },
-    };
-  }
-
-  async function recordAttempt(value: GameState) {
+  const recordAttempt = useCallback(async (value: GameState) => {
     if (!token) return;
     try {
-      await submitAttempt(token, seed, finishedPayload(value));
+      await submitAttempt(token, seed, finishedPayload(value, safeCells, par, mode));
       submitted.current = true;
       setSyncIssue(null);
       setRecorded((count) => count + 1);
@@ -224,7 +233,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
         message: requestError instanceof Error ? requestError.message : 'Could not save your finished game.',
       });
     }
-  }
+  }, [mode, par, safeCells, seed, token]);
 
   async function saveProgress(value: GameState, completionPercentage: number) {
     if (!token) return;
@@ -248,22 +257,20 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   useEffect(() => {
     if (authLoading) return;
     let active = true;
-    setReady(false);
-    setSyncIssue(null);
-    setPlayedResult(null);
-    submitted.current = false;
-    savedMilestone.current = 0;
-    runStart.current = null;
 
     async function restore() {
       const raw = await AsyncStorage.getItem(storageKey).catch(() => null);
+      if (!active) return;
+      setSyncIssue(null);
+      setPlayedResult(null);
+      submitted.current = false;
+      savedMilestone.current = 0;
+      setRunStart(null);
       const local = parseSavedGame(raw, seed, board.rows * board.cols);
       if (!token) {
         const restored = local ?? newGame(board, seed);
-        if (active) {
-          setGame(restored);
-          if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
-        }
+        setGame(restored);
+        if (restored.status === 'playing' && restored.clicks > 0) setRunStart(Date.now());
         return;
       }
 
@@ -294,8 +301,8 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
         );
         const restored = fromServer ?? local ?? newGame(board, seed);
         setGame(restored);
-        savedMilestone.current = fromServer ? Math.floor(percentCleared(fromServer) / 10) * 10 : 0;
-        if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
+        savedMilestone.current = fromServer ? Math.floor(percentCleared(fromServer, safeCells) / 10) * 10 : 0;
+        if (restored.status === 'playing' && restored.clicks > 0) setRunStart(Date.now());
         if (!fromServer && restored.status !== 'playing' && restored.clicks > 0) {
           void recordAttempt(restored);
         }
@@ -303,7 +310,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
         if (!active) return;
         const restored = local ?? newGame(board, seed);
         setGame(restored);
-        if (restored.status === 'playing' && restored.clicks > 0) runStart.current = Date.now();
+        if (restored.status === 'playing' && restored.clicks > 0) setRunStart(Date.now());
         setSyncIssue({
           kind: 'load',
           message: requestError instanceof Error ? requestError.message : 'Could not load your saved game.',
@@ -312,12 +319,12 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
     }
 
     restore().finally(() => {
-      if (active) setReady(true);
+      if (active) setRestoredFor(restoreKey);
     });
     return () => {
       active = false;
     };
-  }, [authLoading, token, seed, storageKey, board, loadReload]);
+  }, [authLoading, token, seed, storageKey, board, restoreKey, safeCells, recordAttempt, setRunStart]);
 
   useEffect(() => {
     if (!ready) return;
@@ -326,7 +333,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
 
   useEffect(() => {
     if (!ready || game.status !== 'playing' || game.clicks === 0) return;
-    const timer = setInterval(() => setClock((value) => value + 1), 1000);
+    const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [ready, game.status, game.clicks]);
 
@@ -336,18 +343,20 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
       if (nextState !== 'active') {
         if (runStart.current === null) return;
         const elapsedMs = elapsedAt(current.elapsedMs, runStart.current, Date.now());
-        runStart.current = null;
+        setRunStart(null);
         setGame({ ...current, elapsedMs: Math.round(elapsedMs) });
       } else if (current.status === 'playing' && current.clicks > 0 && runStart.current === null) {
-        runStart.current = Date.now();
+        setRunStart(Date.now());
       }
     });
     return () => subscription.remove();
-  }, []);
+  }, [setRunStart]);
 
-  function update(moved: GameState) {
+  function update(moved: GameState, at: number) {
     if (moved === game) return;
-    const next = withElapsed(moved);
+    const timed = captureElapsed(game, moved, runStart.current, at);
+    setRunStart(timed.runStartedAt);
+    const next = timed.game;
     setGame(next);
     if (!token) return;
 
@@ -356,10 +365,10 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
       return;
     }
 
-    const milestone = Math.floor(percentCleared(next) / 10) * 10;
+    const milestone = Math.floor(percentCleared(next, safeCells) / 10) * 10;
     if (milestone > savedMilestone.current) {
       savedMilestone.current = milestone;
-      void saveProgress(next, percentCleared(next));
+      void saveProgress(next, percentCleared(next, safeCells));
     }
   }
 
@@ -375,11 +384,12 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   }
 
   function onCellPress(index: number) {
-    if (revealed.has(index)) update(chordCell(board, game, index));
-    else if (flagMode) update(toggleFlag(game, index));
+    const at = Date.now();
+    if (revealed.has(index)) update(chordCell(board, game, index), at);
+    else if (flagMode) update(toggleFlag(game, index), at);
     else {
       const next = revealCell(board, game, index);
-      update(next);
+      update(next, at);
       if (soundEnabled && next !== game && next.clicks > game.clicks && next.status !== 'lost') {
         revealPlayer.pause();
         void revealPlayer.seekTo(0).then(() => revealPlayer.play()).catch(() => undefined);
@@ -388,12 +398,12 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   }
 
   function onCellLongPress(index: number) {
-    if (!revealed.has(index)) update(toggleFlag(game, index));
+    if (!revealed.has(index)) update(toggleFlag(game, index), Date.now());
   }
 
   function resetForTesting() {
     AsyncStorage.removeItem(storageKey).catch(() => undefined);
-    runStart.current = null;
+    setRunStart(null);
     submitted.current = false;
     savedMilestone.current = 0;
     setSyncIssue(null);
@@ -415,7 +425,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
     const message = buildShareText({
       dateLabel: formatDate(date, 'long'),
       status,
-      completion: playedResult?.completionPercentage ?? percentCleared(game),
+      completion: playedResult?.completionPercentage ?? percentCleared(game, safeCells),
       clicks: game.clicks,
       timeMs: playedResult?.timeMs ?? game.elapsedMs ?? 0,
       efficiency: status === 'won' ? score : 0,
@@ -474,8 +484,9 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
   const zoomStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
   }));
-  const elapsed = game.status === 'playing' ? elapsedNow() : game.elapsedMs ?? 0;
-  void clock;
+  const elapsed = game.status === 'playing' && runStartedAt !== null
+    ? elapsedAt(game.elapsedMs, runStartedAt, clock)
+    : game.elapsedMs ?? 0;
 
   if (!ready) {
     return (
@@ -546,7 +557,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
             <Text style={styles.resultCopy}>
               {won
                 ? `${game.clicks} clicks - ${score}% efficiency - ${formatDuration(elapsed)}`
-                : `${playedResult?.completionPercentage ?? percentCleared(game)}% cleared after ${game.clicks} clicks.`}
+                : `${playedResult?.completionPercentage ?? percentCleared(game, safeCells)}% cleared after ${game.clicks} clicks.`}
             </Text>
             {shareError ? <Text style={styles.shareError}>{shareError}</Text> : null}
             <Pressable style={styles.shareButton} onPress={shareResult}>
@@ -565,7 +576,7 @@ function PlayableBoard({ loaded, mode }: { loaded: LoadedBoard; mode: PlayMode }
         {isRandom ? (
           <View style={styles.randomBox}>
             <Text style={styles.randomNote}>
-              Random boards count on that day's leaderboard, but not toward your streak.
+              {`Random boards count on that day's leaderboard, but not toward your streak.`}
             </Text>
             <Pressable style={styles.randomButton} onPress={() => router.replace('/random')}>
               <Text style={styles.randomButtonText}>Another random board</Text>

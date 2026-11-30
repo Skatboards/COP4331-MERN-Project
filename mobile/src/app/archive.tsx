@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, router, useFocusEffect } from 'expo-router';
@@ -45,10 +45,6 @@ export default function ArchiveScreen() {
   const [reload, setReload] = useState(0);
   const activeMonth = month || thisMonth || '1970-01';
   const range = monthRange(activeMonth);
-
-  useEffect(() => {
-    if (loadedToday) setMonth((current) => current || loadedToday.date.slice(0, 7));
-  }, [loadedToday]);
 
   // Load your games every time this screen comes into view, so a board you
   // just played from here shows up when you come back

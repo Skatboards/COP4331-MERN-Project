@@ -23,6 +23,7 @@ type Props = {
 
 // One line of the list, whichever kind of leaderboard it is
 type Row = { key: string; name: string; value: string; detail?: string; mine: boolean };
+type LeaderboardResult = { requestKey: string; rows: Row[]; error: string };
 
 const TABS: { sort: Sort; label: string }[] = [
   { sort: 'boardsCompleted', label: 'Boards' },
@@ -54,49 +55,50 @@ export default function Leaderboard({ seed, title, tabs = false, limit = 10, rel
   const { user } = useAuth();
   const me = user?.username;
   const [sort, setSort] = useState<Sort>('boardsCompleted');
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [retries, setRetries] = useState(0);
+  const requestKey = [seed ?? 'all', sort, limit, me ?? 'anonymous', retries, reloadKey].join(':');
+  const [result, setResult] = useState<LeaderboardResult | null>(null);
 
   useEffect(() => {
     let active = true;
-    setError('');
     const request = seed
       ? getBoardAttempts(seed, limit).then(({ attempts }) => attemptRows(attempts, me))
       : getLeaderboard(sort, limit).then(({ users }) => playerRows(users, sort, me));
     request
       .then((next) => {
-        if (active) setRows(next);
+        if (active) setResult({ requestKey, rows: next, error: '' });
       })
       .catch((requestError: unknown) => {
         if (!active) return;
         // The server says 404 for a board nobody has finished yet
         if (seed && requestError instanceof ApiError && requestError.status === 404) {
-          setRows([]);
+          setResult({ requestKey, rows: [], error: '' });
         } else {
-          setError(requestError instanceof Error ? requestError.message : 'Could not load the leaderboard.');
+          setResult({
+            requestKey,
+            rows: [],
+            error: requestError instanceof Error ? requestError.message : 'Could not load the leaderboard.',
+          });
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [seed, sort, limit, me, retries, reloadKey]);
+  }, [seed, sort, limit, me, requestKey]);
 
   function retry() {
-    setLoading(true);
     setRetries((count) => count + 1);
   }
 
   function pickTab(next: Sort) {
     if (next === sort) return;
-    setLoading(true);
     setSort(next);
   }
 
+  const currentResult = result?.requestKey === requestKey ? result : null;
+  const loading = currentResult === null;
+  const rows = currentResult?.rows ?? [];
+  const error = currentResult?.error ?? '';
   const heading = title ?? (seed ? 'Leaderboard for this board' : 'Player leaderboard');
 
   return (

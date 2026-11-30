@@ -65,7 +65,7 @@ export default function RegisterScreen() {
             <ScrollView keyboardShouldPersistTaps='handled' showsVerticalScrollIndicator={false}>
             <View style = {styles.header}>
                 <Text style = {styles.title}>Create an account</Text>
-                <Text style = {styles.tagline}>Play today's board and keep your streak.</Text>
+                <Text style = {styles.tagline}>{`Play today's board and keep your streak.`}</Text>
             </View>
             <View style={styles.form}>
                 <Text style={styles.label}>Username</Text>
