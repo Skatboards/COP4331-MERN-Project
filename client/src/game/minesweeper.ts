@@ -107,5 +107,5 @@ export function parClicks(board: Board): number {
 export function efficiency(optimal: number, clicks: number): number {
   if (clicks <= 0) return 0;
   if (optimal <= 0) return 100;
-  return Math.min(100, Math.round((optimal / clicks) * 10000) / 100);
+  return Math.round((optimal / clicks) * 10000) / 100;
 }
