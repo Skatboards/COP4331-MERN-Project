@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameProgress, saveGameProgress, submitAttempt } from '../api/boards';
 import type { FinalState, PlayMode } from '../api/types';
 import { useAuth } from '../auth/useAuth';
-import { efficiency, parClicks, type Board } from '../game/minesweeper.ts';
+import { efficiency, type Board } from '../game/minesweeper.ts';
 import { boardDifficulty } from '../game/difficulty.ts';
 import { formatDuration, seedDate, todayKey } from '../game/dates.ts';
 import {
@@ -95,7 +95,6 @@ export function useMinesweeper(
   { mode = 'daily', onRecorded }: UseMinesweeperOptions = {},
 ) {
   const { token, user, loading: authLoading } = useAuth();
-  const par = useMemo(() => parClicks(board), [board]);
   const { minClicks, difficulty } = useMemo(() => boardDifficulty(board), [board]);
   const cellCount = board.rows * board.cols;
   const safeCells = cellCount - board.mineCount;
@@ -176,7 +175,7 @@ export function useMinesweeper(
         saveQueue.current = saveQueue.current.then(() => submitAttempt(token, seed, {
           clicks: restored.clicks,
           status,
-          efficiency: status === 'won' ? efficiency(par, restored.clicks) : 0,
+          efficiency: status === 'won' ? efficiency(minClicks, restored.clicks) : 0,
           completionPercentage: Math.floor(clearPercentage(restored, safeCells)),
           timeMs: restored.elapsedMs,
           mode,
@@ -203,7 +202,7 @@ export function useMinesweeper(
       setGame(newGame(board, seed));
     });
     return () => { active = false; };
-  }, [activeIdentity, authLoading, token, user, seed, board, cellCount, safeCells, par, mode]);
+  }, [activeIdentity, authLoading, token, user, seed, board, cellCount, safeCells, minClicks, mode]);
 
   const running = game.status === 'playing' && game.clicks > 0;
 
@@ -263,7 +262,7 @@ export function useMinesweeper(
         saveQueue.current = saveQueue.current.then(() => submitAttempt(token, seed, {
           clicks: next.clicks,
           status,
-          efficiency: status === 'won' ? efficiency(par, next.clicks) : 0,
+          efficiency: status === 'won' ? efficiency(minClicks, next.clicks) : 0,
           completionPercentage: Math.floor(clearPercentage(next, safeCells)),
           timeMs: next.elapsedMs,
           mode,
@@ -271,7 +270,7 @@ export function useMinesweeper(
         })).then(() => { onRecordedRef.current?.(); }).catch(() => undefined);
       }
     } else persist(next);
-  }, [authLoading, token, user, seed, par, safeCells, mode, runStart]);
+  }, [authLoading, token, user, seed, minClicks, safeCells, mode, runStart]);
 
   const reveal = useCallback(
     (index: number) => {
@@ -322,11 +321,11 @@ export function useMinesweeper(
     return {
       clicks: game.clicks,
       status: game.status,
-      efficiency: game.status === 'won' ? efficiency(par, game.clicks) : 0,
+      efficiency: game.status === 'won' ? efficiency(minClicks, game.clicks) : 0,
       completionPercentage: game.status === 'won' ? 100 : completionPercentage,
       timeMs: game.elapsedMs ?? null,
     };
-  }, [game.status, game.clicks, game.elapsedMs, par, recordedResult, completionPercentage]);
+  }, [game.status, game.clicks, game.elapsedMs, minClicks, recordedResult, completionPercentage]);
 
   const date = seedDate(seed);
 
