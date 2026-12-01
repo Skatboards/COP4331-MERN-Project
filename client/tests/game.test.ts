@@ -57,9 +57,9 @@ test('a perfect game wins in exactly optimalClicks clicks (100% efficiency)', ()
   }
 });
 
-test('efficiency is a 0-100 number', () => {
+test('efficiency uses optimal clicks as its baseline and is not capped at 100%', () => {
   assert.equal(efficiency(50, 100), 50);
-  assert.equal(efficiency(50, 40), 100);
+  assert.equal(efficiency(50, 40), 125);
   assert.equal(efficiency(10, 0), 0);
   assert.equal(efficiency(30, 70), 42.86);
 });
