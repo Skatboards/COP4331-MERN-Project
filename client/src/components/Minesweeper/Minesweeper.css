@@ -88,7 +88,9 @@
 }
 .ms-cell:hover:not(:disabled):not(.ms-open) { background: var(--ms-tile-hi); }
 .ms-cell:focus-visible { outline: 3px solid var(--ms-focus); outline-offset: -3px; z-index: 1; }
-.ms-cell:disabled { cursor: default; }
+/* Some browsers send no events to disabled buttons; letting them pass to the
+   board keeps its right-click handler (no browser menu) working after a game */
+.ms-cell:disabled { cursor: default; pointer-events: none; }
 
 .ms-open { background: var(--ms-open); box-shadow: none; cursor: default; }
 .ms-chordable { cursor: pointer; }
