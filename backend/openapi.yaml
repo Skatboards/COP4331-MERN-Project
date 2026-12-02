@@ -558,7 +558,7 @@ paths:
               properties:
                 clicks: { type: integer, minimum: 0, example: 18 }
                 status: { type: string, enum: [won, lost], example: won }
-                efficiency: { type: number, minimum: 0, maximum: 100, description: Required when status is won, example: 85.5 }
+                efficiency: { type: number, minimum: 0, description: Required when status is won; can exceed 100, example: 125 }
                 completionPercentage: { type: number, minimum: 0, maximum: 100, description: Share of safe cells cleared (100 when won) }
                 timeMs: { type: integer, minimum: 0, maximum: 86400000, description: Time spent playing, example: 201000 }
                 mode: { type: string, enum: [daily, archive, random], default: daily }
