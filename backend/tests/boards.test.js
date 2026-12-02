@@ -100,7 +100,23 @@ describe('POST /api/boards/:seed/attempts', () => {
     await play(user, 'daily-1', { clicks: 1.5, status: 'lost' }).expect(400);
     await play(user, 'daily-1', { clicks: 5, status: 'in_progress' }).expect(400);
     await play(user, 'daily-1', { clicks: 5, status: 'won' }).expect(400);
-    await play(user, 'daily-1', { clicks: 5, status: 'won', efficiency: 101 }).expect(400);
+    await play(user, 'daily-1', { clicks: 5, status: 'won', efficiency: -1 }).expect(400);
+  });
+
+  test('accepts efficiency above 100 and includes it in stats', async () => {
+    const user = await createLoggedInUser();
+    const response = await play(user, 'daily-1', {
+      clicks: 4, status: 'won', efficiency: 125
+    }).expect(201);
+
+    assert.equal(response.body.attempt.efficiency, 125);
+    assert.equal(response.body.board.averageEfficiency, 125);
+
+    const profile = await request(app)
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${user.token}`)
+      .expect(200);
+    assert.equal(profile.body.user.efficiency, 125);
   });
 
   test('stores the time, mode and final board, and marks on-time games', async () => {

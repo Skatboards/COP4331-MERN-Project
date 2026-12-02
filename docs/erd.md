@@ -23,7 +23,7 @@ erDiagram
         date passwordResetExpires "nullable"
         number totalClicks "default 0"
         number boardsCompleted "default 0"
-        number efficiency "0-100, average of won games"
+        number efficiency "average of won games; may exceed 100"
         date createdAt
         date updatedAt
     }
@@ -40,7 +40,7 @@ erDiagram
         number totalCompletions "default 0"
         number globalCompletionPercentage "0-100"
         number averageClicks
-        number averageEfficiency "0-100, won games only"
+        number averageEfficiency "won games only; may exceed 100"
         date createdAt
         date updatedAt
     }
@@ -51,7 +51,7 @@ erDiagram
         ObjectId boardId FK "references BOARD"
         number clicks "default 0"
         boolean completed "true when won"
-        number efficiency "0-100, 0 when lost"
+        number efficiency "non-negative; 0 when lost; may exceed 100"
         string status "in_progress, won, lost"
         date completedAt "nullable"
         int timeMs "nullable, play time in ms"

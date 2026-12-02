@@ -108,8 +108,7 @@ const userSchema = new mongoose.Schema(
     efficiency: {
       type: Number,
       default: 0,
-      min: 0,
-      max: 100
+      min: 0
     }
   },
   {

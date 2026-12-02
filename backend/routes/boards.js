@@ -239,8 +239,8 @@ router.post('/:seed/attempts', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'status must be "won" or "lost"' });
   }
   if (status === 'won') {
-    if (typeof efficiency !== 'number' || !(efficiency >= 0 && efficiency <= 100)) {
-      return res.status(400).json({ error: 'efficiency must be a number from 0 to 100' });
+    if (typeof efficiency !== 'number' || !Number.isFinite(efficiency) || efficiency < 0) {
+      return res.status(400).json({ error: 'efficiency must be a non-negative number' });
     }
   } else {
     // A lost game scores no efficiency

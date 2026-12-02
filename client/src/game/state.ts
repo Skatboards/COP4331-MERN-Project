@@ -73,7 +73,7 @@ export function toggleFlag(state: GameState, index: number): GameState {
   const flags = state.flags.includes(index)
     ? state.flags.filter((f) => f !== index)
     : [...state.flags, index];
-  return { ...state, flags };
+  return { ...state, flags, clicks: state.clicks + 1 };
 }
 
 export function parseSavedGame(raw: string | null, seed: string, cellCount: number): GameState | null {
