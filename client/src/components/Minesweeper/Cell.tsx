@@ -14,7 +14,6 @@ interface CellProps {
   pressed: boolean;
   focusable: boolean;
   onActivate: (index: number) => void;
-  onFlag: (index: number) => void;
   onFocusCell: (index: number) => void;
 }
 
@@ -58,10 +57,6 @@ export default function Cell(p: CellProps) {
       tabIndex={p.focusable ? 0 : -1}
       disabled={p.finished}
       onClick={() => p.onActivate(p.index)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        p.onFlag(p.index);
-      }}
       onFocus={() => p.onFocusCell(p.index)}
     >
       {glyph}
