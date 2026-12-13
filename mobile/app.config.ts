@@ -115,6 +115,7 @@ const config: ExpoConfig = {
         dark: { backgroundColor: '#c9f36b' },
       },
     ],
+    'expo-status-bar',
     'expo-secure-store',
   ],
   experiments: {
